@@ -2,7 +2,7 @@
 const NS_W='http://schemas.openxmlformats.org/wordprocessingml/2006/main',NS_X='http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const q=(el,n)=>el.getElementsByTagNameNS(NS_W,n),x=(el,n)=>el.getElementsByTagNameNS(NS_X,n);
 const time=n=>`${String(Math.floor(n/60)).padStart(2,'0')}:${String(n%60).padStart(2,'0')}`;
-function save(blob,name){const a=document.createElement('a'),u=URL.createObjectURL(blob);a.href=u;a.download=name;document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(u);a.remove()},35000)}
+function save(blob,name){return window.nippoSaveBlob(blob,name)}
 // The selected submission month determines filenames, regardless of download date.
 function closingFileDate(){
   const v=document.getElementById('cutoff').value;
@@ -12,7 +12,7 @@ function closingFileDate(){
   if(year<2019||month<1||month>12)throw Error('提出月が正しくありません');
   return `令和${year-2018}年${month}月20日`;
 }
-function ready(){if(!window.JSZip){alert('出力ライブラリを読み込めへんかった。ネット接続を確認して再読み込みしてな。');return false}return true}
+function ready(){if(!window.JSZip){alert('出力ライブラリを読み込めませんでした。ネット接続を確認して再読み込みしてください。');return false}return true}
 function current(){try{const d=JSON.parse(localStorage.getItem('nippo.v2.data'));return d&&Array.isArray(d.records)&&Array.isArray(d.sites)?d:{records:[],sites:[]}}catch(e){return {records:[],sites:[]}}}
 const children=(el,tag)=>[...el.children].filter(e=>e.localName===tag);
 const parse=(str)=>{let doc=new DOMParser().parseFromString(str,'application/xml');if(doc.getElementsByTagName('parsererror').length)throw Error('雛形のXMLを読み込めません');return doc};
@@ -38,12 +38,12 @@ const STAFF_PROFILES=Object.freeze({
 function workersForWord(workers){const rank=['岡田','牧野','與儀','谷川','植田'];const me=selectedStaffProfile().employee;return (Array.isArray(workers)?[...workers]:[]).sort((a,b)=>{const order=n=>n===me?-1:rank.includes(n)?rank.indexOf(n):rank.length;return order(a)-order(b)})}
 function selectedStaffProfile(){
   const me=window.localStorage.getItem('nippo.v15.myEmployee')||'';
-  if(!Object.hasOwn(STAFF_PROFILES,me))throw Error('先に「この端末を使う社員」を選択してな');
+  if(!Object.hasOwn(STAFF_PROFILES,me))throw Error('先に「この端末を使う社員」を選択してください');
   return {employee:me,...STAFF_PROFILES[me]};
 }
 const PAGE_META_KEY='nippo.v13.wordPageHeaders';
 function pageMetaRead(){try{const v=JSON.parse(localStorage.getItem(PAGE_META_KEY));return v&&typeof v==='object'&&!Array.isArray(v)?v:{}}catch(e){return {}}}
-function pageMetaSave(meta){try{localStorage.setItem(PAGE_META_KEY,JSON.stringify(meta))}catch(e){alert('ページ日付の履歴を保存できませんでした。iPhoneの空き容量を確認してな。');throw e}}
+function pageMetaSave(meta){try{localStorage.setItem(PAGE_META_KEY,JSON.stringify(meta))}catch(e){alert('ページ日付の履歴を保存できませんでした。iPhoneの空き容量を確認してください。');throw e}}
 function pageDateStr(d){const [y,m]=submissionMonth(d);return `令和 ${y-2018}年 ${m}月21日`}
 function pageHeader(meta,site,part,rs){
   const key=site+'::'+part,old=meta[key],ids=rs.map(r=>String(r.id));
@@ -83,7 +83,7 @@ function richWorkParagraph(cell,work,runs){
    for(let j=segs.length-1;j>=0;j--){const n=Math.min(tail,segs[j].text.length);segs[j].text=segs[j].text.slice(0,segs[j].text.length-n);tail-=n;}
    segs=segs.filter(x=>x.text.length);
   }else{
-   throw Error('作業内容の赤字情報が本文と一致しません：'+(plain.slice(0,22))+'。編集画面で保存し直してからWordを出力してな');
+   throw Error('作業内容の赤字情報が本文と一致しません：'+(plain.slice(0,22))+'。編集画面で保存し直してからWordを出力してください');
   }
  }
  if(!segs||!segs.length)segs=[{text:plain,red:false}];
@@ -106,10 +106,10 @@ function richWorkParagraph(cell,work,runs){
 function renderPage(doc,section,site,rs,part,headerDate){const pars=children(section,'p'),tbl=children(section,'tbl')[0];assignParagraph(pars[0],`${headerDate}　№${part}`);assignParagraph(pars[1],'物件名：'+site.name);const trs=children(tbl,'tr');writeSpecificationNumber(trs[0],site);setCellText(tableCell(trs[0],6),site.person||rs[0].person||'');setCellText(tableCell(trs[0],8),selectedStaffProfile().fullName);
   for(let i=0;i<10;i++){let r=rs[i],row=2+i*3;if(!r)continue;let d=new Date(r.date+'T12:00:00'),dw=['日','月','火','水','木','金','土'][d.getDay()];setCellText(tableCell(trs[row],0),String(d.getFullYear()-2018));setCellText(tableCell(trs[row],1),String(d.getMonth()+1));setCellText(tableCell(trs[row],2),String(d.getDate()));setCellText(tableCell(trs[row],3),dw);richWorkParagraph(tableCell(trs[row],4),r.work,r.workRuns);let wp=tcParagraph(tableCell(trs[row+1],4),'');writeStaff(wp,workersForWord(r.workers).join('、')+(r.workers||[]).length+'人',`${time(r.start)}~${time(r.end)}`)}
 }
-async function word(status,onlySite=null){if(!ready())return;selectedStaffProfile();closingFileDate();const d=current(),sites=d.sites.filter(s=>s.status===status&&(!onlySite||s.id===onlySite)),all=d.records.filter(r=>sites.some(s=>s.id===r.siteId));if(!all.length){alert('対象の記録はまだないで');return}let res=await fetch('./word-template.docx',{cache:'no-store'});if(!res.ok)throw Error('Word雛形が見つかりません。word-template.docxをアップロードしてな');const zip=await JSZip.loadAsync(await res.arrayBuffer());const file=zip.file('word/document.xml');if(!file)throw Error('Word雛形の構造が違います');const doc=parse(await file.async('text')),body=q(doc,'body')[0],sect=children(body,'sectPr')[0],page=children(body,'p').slice(0,2).concat(children(body,'tbl').slice(0,1));if(page.length!==3||!sect)throw Error('Word雛形のページ構造が違います');let count=0;const pageMeta=pageMetaRead(),pendingMeta={...pageMeta};for(const s of sites){let rs=all.filter(r=>r.siteId===s.id).sort((a,b)=>a.date.localeCompare(b.date)||a.start-b.start);let blocks=[];for(const r of rs){let last=blocks[blocks.length-1];if(!last||last.length>=10){blocks.push([r])}else last.push(r)}for(let pageIdx=0;pageIdx<blocks.length;pageIdx++){const pageRecords=blocks[pageIdx];if(count){const sep=doc.createElementNS(NS_W,'w:p'),run=doc.createElementNS(NS_W,'w:r'),br=doc.createElementNS(NS_W,'w:br');br.setAttributeNS(NS_W,'w:type','page');run.append(br);sep.append(run);body.insertBefore(sep,sect)}const block=page.map(e=>e.cloneNode(true));for(const e of block)body.insertBefore(e,sect);const part=pageIdx+1,key=s.id+'::'+part,headerDate=pageHeader(pageMeta,s.id,part,pageRecords);
+async function word(status,onlySite=null){if(!ready())return;selectedStaffProfile();closingFileDate();const d=current(),sites=d.sites.filter(s=>s.status===status&&(!onlySite||s.id===onlySite)),all=d.records.filter(r=>sites.some(s=>s.id===r.siteId));if(!all.length){alert('対象の記録はまだありません');return}let res=await fetch('./word-template.docx',{cache:'no-store'});if(!res.ok)throw Error('Word雛形が見つかりません。word-template.docxをアップロードしてください');const zip=await JSZip.loadAsync(await res.arrayBuffer());const file=zip.file('word/document.xml');if(!file)throw Error('Word雛形の構造が違います');const doc=parse(await file.async('text')),body=q(doc,'body')[0],sect=children(body,'sectPr')[0],page=children(body,'p').slice(0,2).concat(children(body,'tbl').slice(0,1));if(page.length!==3||!sect)throw Error('Word雛形のページ構造が違います');let count=0;const pageMeta=pageMetaRead(),pendingMeta={...pageMeta};for(const s of sites){let rs=all.filter(r=>r.siteId===s.id).sort((a,b)=>a.date.localeCompare(b.date)||a.start-b.start);let blocks=[];for(const r of rs){let last=blocks[blocks.length-1];if(!last||last.length>=10){blocks.push([r])}else last.push(r)}for(let pageIdx=0;pageIdx<blocks.length;pageIdx++){const pageRecords=blocks[pageIdx];if(count){const sep=doc.createElementNS(NS_W,'w:p'),run=doc.createElementNS(NS_W,'w:r'),br=doc.createElementNS(NS_W,'w:br');br.setAttributeNS(NS_W,'w:type','page');run.append(br);sep.append(run);body.insertBefore(sep,sect)}const block=page.map(e=>e.cloneNode(true));for(const e of block)body.insertBefore(e,sect);const part=pageIdx+1,key=s.id+'::'+part,headerDate=pageHeader(pageMeta,s.id,part,pageRecords);
 pendingMeta[key]={date:headerDate,ids:pageRecords.map(r=>String(r.id))};
 renderPage(doc, {querySelectorAll:()=>{},getElementsByTagNameNS:(ns,name)=>block.filter(e=>e.localName===name),children:block},s,pageRecords,part,headerDate);count++}}
-for(const el of page)body.removeChild(el);zip.file('word/document.xml',serial(doc));const outBlob=await zip.generateAsync({type:'blob',mimeType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'});pageMetaSave(pendingMeta);save(outBlob,`${closingFileDate()} ${status==='active'?'継続日報':'消防検査・作業終了日報'}${onlySite?'_'+onlySite.replace(/[\\/:*?"<>|]/g,'_'):''}.docx`);alert(`${count}ページ分の日報を作成したで。会社指定雛形の書式を使ってるけど、提出前にはWordで確認してな。`)}
+for(const el of page)body.removeChild(el);zip.file('word/document.xml',serial(doc));const outBlob=await zip.generateAsync({type:'blob',mimeType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'});if(!await save(outBlob,`${closingFileDate()} ${status==='active'?'継続日報':'消防検査・作業終了日報'}${onlySite?'_'+onlySite.replace(/[\\/:*?"<>|]/g,'_'):''}.docx`))return;pageMetaSave(pendingMeta);alert(`${count}ページ分の日報を作成しました。会社指定雛形の書式を使用していますが、提出前にはWordで確認してください。`)}
 function period(m){const [y,mo]=m.split('-').map(Number),f=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;return [f(new Date(y,mo-2,21)),f(new Date(y,mo-1,20))]}
 function dateSerial(s){return (Date.parse(s+'T00:00:00Z')-Date.UTC(1899,11,30))/86400000}
 function getCell(doc,ref){return [...x(doc,'c')].find(c=>c.getAttribute('r')===ref)}
@@ -142,7 +142,7 @@ function showMonthlyBackupReminder(){
     // すでにあるJSONバックアップボタンを再利用する。既存データは変更しない。
     const existing=document.getElementById('json');
     if(existing){existing.click();}
-    else{alert('設定画面でバックアップを保存してな。');}
+    else{alert('設定画面でバックアップを保存してください。');}
   };
   actions.append(done,backup);dialog.append(title,actions);overlay.append(dialog);
   document.body.append(overlay);done.focus();
@@ -162,7 +162,7 @@ function minutesNight(start,end){
 }
 function countPeriodDates(from,to){
  const a=Date.parse(from+'T00:00:00Z'),b=Date.parse(to+'T00:00:00Z');
- if(!Number.isFinite(a)||!Number.isFinite(b)||b<a)throw Error('締め期間が不正やで');
+ if(!Number.isFinite(a)||!Number.isFinite(b)||b<a)throw Error('締め期間が不正です');
  return Math.round((b-a)/86400000)+1;
 }
 async function excel(){
@@ -170,19 +170,19 @@ async function excel(){
  try{
   const employee=selectedStaffProfile().employee;
   const conf=MONTHLY_SHEETS.find(s=>s.employee===employee);
-  if(!conf)throw Error('社員設定を確認してな');
+  if(!conf)throw Error('社員設定を確認してください');
   const response=await fetch('./monthly-template.xlsx',{cache:'no-store'});
   if(!response.ok)throw Error('新しい月報雛形 monthly-template.xlsx が読めへんで');
   const zip=await JSZip.loadAsync(await response.arrayBuffer());
   const sheetPath='xl/worksheets/sheet'+conf.index+'.xml';
   const entry=zip.file(sheetPath),stylesFile=zip.file('xl/styles.xml');
-  if(!entry||!stylesFile||!zip.file('xl/worksheets/sheet5.xml'))throw Error('社員別5タブの雛形ではないで');
+  if(!entry||!stylesFile||!zip.file('xl/worksheets/sheet5.xml'))throw Error('社員別5タブの雛形ではありません');
   const workbookEntry=zip.file('xl/workbook.xml');
   if(workbookEntry){
    const wdoc=parse(await workbookEntry.async('text'));
    const sheets=x(wdoc,'sheet');
    const named=sheets[conf.index-1];
-   if(!named||!(named.getAttribute('name')||'').includes(employee))throw Error('選択した社員のタブを確認できへんで');
+   if(!named||!(named.getAttribute('name')||'').includes(employee))throw Error('選択した社員のタブを確認できませんで');
   }
   const styles=parse(await stylesFile.async('text'));
   const d=current(),month=document.getElementById('cutoff').value,[from,to]=period(month);
@@ -190,11 +190,11 @@ async function excel(){
   if(!Number.isInteger(submitMonth)||submitMonth<1||submitMonth>12)throw Error('提出月を選んでな');
   const rs=d.records.filter(r=>r.date>=from&&r.date<=to&&Array.isArray(r.workers)&&r.workers.includes(employee))
     .sort((a,b)=>a.date.localeCompare(b.date)||Number(a.start)-Number(b.start));
-  if(rs.length>conf.capacity)throw Error(employee+'の勤務記録が'+rs.length+'件あるで。新雛形の'+conf.capacity+'行を超えるため出力できへん');
-  const unknown=rs.filter(r=>r.breakMin==null).length; if(unknown)alert('休憩未確認が'+unknown+'件あります。休憩欄は空欄、実働・残業は休憩0分の仮計算です。Excelで修正してから提出してな。');
+  if(rs.length>conf.capacity)throw Error(employee+'の勤務記録が'+rs.length+'件あります。新雛形の'+conf.capacity+'行を超えるため出力できません');
+  const unknown=rs.filter(r=>r.breakMin==null).length; if(unknown)alert('休憩未確認が'+unknown+'件あります。休憩欄は空欄、実働・残業は休憩0分の仮計算です。Excelで修正してから提出してください。');
   const days=countPeriodDates(from,to),workedDays=new Set(rs.map(r=>r.date));
   const holidays=days-workedDays.size;
-  if(!confirm(employee+'の'+from+'〜'+to+'の月報を出力するで。\n勤務 '+workedDays.size+'日（'+rs.length+'件）／ 日報記録なし '+holidays+'日を「休み」に集計する。\n※入力漏れや別端末の作業記録も休みとして数えるから、提出前に確認してな。続ける？'))return;
+  if(!confirm(employee+'の'+from+'〜'+to+'の月報を出力します。\n勤務 '+workedDays.size+'日（'+rs.length+'件）／ 日報記録なし '+holidays+'日を「休み」に集計する。\n※入力漏れや別端末の作業記録も休みとして数えるから、提出前に確認してください。続ける？'))return;
   const doc=parse(await entry.async('text'));
   const lastRow=2+conf.capacity,s=conf.summaryRow;
   if(!getCell(doc,'A'+lastRow)||!getCell(doc,'I'+(s+4)))throw Error('雛形のセル配置が想定と違うで');
@@ -220,7 +220,7 @@ async function excel(){
    if(!r){for(const col of ['G','H','I'])writeCell(doc,col+row,'','text');continue}
    const start=Number(r.start),end=Number(r.end),breakMin=Number(r.breakMin)||0;
    const duration=end-start-breakMin;
-   if(!Number.isFinite(duration)||duration<0)throw Error(employee+'の'+r.date+'の時刻・休憩が不正やで');
+   if(!Number.isFinite(duration)||duration<0)throw Error(employee+'の'+r.date+'の時刻・休憩が不正です');
    const overtime=Math.max(0,duration-540),nightMinutes=minutesNight(start,end);
    work+=duration;over+=overtime;night+=nightMinutes;
    writeCell(doc,'G'+row,duration/1440,'num',`IF(D${row}="","",E${row}-D${row}-F${row})`);
@@ -245,8 +245,8 @@ async function excel(){
    cp.setAttribute('fullCalcOnLoad','1');cp.setAttribute('forceFullCalc','1');cp.setAttribute('calcMode','auto');
    zip.file('xl/workbook.xml',serial(wd));
   }
-  save(await zip.generateAsync({type:'blob',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),`${closingFileDate()} ${employee}月報.xlsx`);
-  alert(employee+'の月報を出力したで。勤務 '+workedDays.size+'日（'+rs.length+'件）、休み '+holidays+'日。休みは日報未登録日から計算したので提出前に確認してな。');
+  if(!await save(await zip.generateAsync({type:'blob',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),`${closingFileDate()} ${employee}月報.xlsx`))return;
+  alert(employee+'の月報を出力しました。勤務 '+workedDays.size+'日（'+rs.length+'件）、休み '+holidays+'日。休みは日報未登録日から計算したので提出前に確認してください。');
   showMonthlyBackupReminder();
  }catch(e){alert('月報を出力できません：'+e.message)}
 }
