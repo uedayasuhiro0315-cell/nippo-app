@@ -7,12 +7,12 @@ function save(blob,name){return window.nippoSaveBlob(blob,name)}
 function closingFileDate(){
   const v=document.getElementById('cutoff').value;
   const match=/^(\d{4})-(\d{2})$/.exec(v||'');
-  if(!match)throw Error('提出月を選んでな');
+  if(!match)throw Error('提出月を選択してください');
   const year=Number(match[1]),month=Number(match[2]);
   if(year<2019||month<1||month>12)throw Error('提出月が正しくありません');
   return `令和${year-2018}年${month}月20日`;
 }
-function ready(){if(!window.JSZip){alert('出力ライブラリを読み込めませんでした。ネット接続を確認して再読み込みしてください。');return false}return true}
+function ready(){if(!window.JSZip){alert('出力ライブラリを読み込めませんした。ネット接続を確認して再読み込みしてください。');return false}return true}
 function current(){try{const d=JSON.parse(localStorage.getItem('nippo.v2.data'));return d&&Array.isArray(d.records)&&Array.isArray(d.sites)?d:{records:[],sites:[]}}catch(e){return {records:[],sites:[]}}}
 const children=(el,tag)=>[...el.children].filter(e=>e.localName===tag);
 const parse=(str)=>{let doc=new DOMParser().parseFromString(str,'application/xml');if(doc.getElementsByTagName('parsererror').length)throw Error('雛形のXMLを読み込めません');return doc};
@@ -43,7 +43,7 @@ function selectedStaffProfile(){
 }
 const PAGE_META_KEY='nippo.v13.wordPageHeaders';
 function pageMetaRead(){try{const v=JSON.parse(localStorage.getItem(PAGE_META_KEY));return v&&typeof v==='object'&&!Array.isArray(v)?v:{}}catch(e){return {}}}
-function pageMetaSave(meta){try{localStorage.setItem(PAGE_META_KEY,JSON.stringify(meta))}catch(e){alert('ページ日付の履歴を保存できませんでした。iPhoneの空き容量を確認してください。');throw e}}
+function pageMetaSave(meta){try{localStorage.setItem(PAGE_META_KEY,JSON.stringify(meta))}catch(e){alert('ページ日付の履歴を保存できませんした。iPhoneの空き容量を確認してください。');throw e}}
 function pageDateStr(d){const [y,m]=submissionMonth(d);return `令和 ${y-2018}年 ${m}月21日`}
 function pageHeader(meta,site,part,rs){
   const key=site+'::'+part,old=meta[key],ids=rs.map(r=>String(r.id));
@@ -172,7 +172,7 @@ async function excel(){
   const conf=MONTHLY_SHEETS.find(s=>s.employee===employee);
   if(!conf)throw Error('社員設定を確認してください');
   const response=await fetch('./monthly-template.xlsx',{cache:'no-store'});
-  if(!response.ok)throw Error('新しい月報雛形 monthly-template.xlsx が読めへんで');
+  if(!response.ok)throw Error('新しい月報雛形 monthly-template.xlsx が読み込めません');
   const zip=await JSZip.loadAsync(await response.arrayBuffer());
   const sheetPath='xl/worksheets/sheet'+conf.index+'.xml';
   const entry=zip.file(sheetPath),stylesFile=zip.file('xl/styles.xml');
@@ -182,12 +182,12 @@ async function excel(){
    const wdoc=parse(await workbookEntry.async('text'));
    const sheets=x(wdoc,'sheet');
    const named=sheets[conf.index-1];
-   if(!named||!(named.getAttribute('name')||'').includes(employee))throw Error('選択した社員のタブを確認できませんで');
+   if(!named||!(named.getAttribute('name')||'').includes(employee))throw Error('選択した社員のタブを確認できません');
   }
   const styles=parse(await stylesFile.async('text'));
   const d=current(),month=document.getElementById('cutoff').value,[from,to]=period(month);
   const submitMonth=Number(month.split('-')[1]);
-  if(!Number.isInteger(submitMonth)||submitMonth<1||submitMonth>12)throw Error('提出月を選んでな');
+  if(!Number.isInteger(submitMonth)||submitMonth<1||submitMonth>12)throw Error('提出月を選択してください');
   const rs=d.records.filter(r=>r.date>=from&&r.date<=to&&Array.isArray(r.workers)&&r.workers.includes(employee))
     .sort((a,b)=>a.date.localeCompare(b.date)||Number(a.start)-Number(b.start));
   if(rs.length>conf.capacity)throw Error(employee+'の勤務記録が'+rs.length+'件あります。新雛形の'+conf.capacity+'行を超えるため出力できません');
