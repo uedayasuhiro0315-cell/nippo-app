@@ -47,3 +47,6 @@ jobs:
           echo "Development authentication application deployed."
 
 # Redeploy development compatibility test.
+          result=$(curl -fsS -H "Authorization: Bearer $CF_TOKEN" -H "Content-Type: application/json" --data '{"sql":"DELETE FROM v18_auth_limits"}' "$base/d1/database/$id/query")
+          jq -e '.success == true and (.result | all(.success == true))' <<<"$result" >/dev/null
+          echo "Development test rate limits reset."
