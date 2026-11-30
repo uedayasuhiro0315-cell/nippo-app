@@ -32,6 +32,7 @@ jobs:
           jq -e '.success == true and (.result[0].results | length == 3)' <<<"$schema" >/dev/null
           node --check v18/app-sync-api.mjs
           node --check v18/legacy-app.mjs
+          node --check v18/cloud-transport.mjs
           node --check v18/sw.js
           node --check v18/worker.mjs
           node --check v18/auth-core.mjs

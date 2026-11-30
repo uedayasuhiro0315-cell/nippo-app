@@ -1,8 +1,11 @@
+import {accountStore} from "./account-store.mjs";
+import {cloudTransport,synchronize} from "./cloud-transport.mjs";
 import {legacyStorage} from "./legacy-storage.mjs";
 
 const status = document.getElementById("v18-storage-status");
 const app = document.querySelector("main");
 const navigation = document.querySelector(".appTop");
+const refresh = document.getElementById("v18-login");
 
 async function session() {
  const response = await fetch("/auth/me", {cache:"no-store"});
@@ -33,20 +36,25 @@ async function start() {
   const current = await session();
   if (current?.id !== user.id || current.must_change_password) throw Error("再ログインしてください。");
 
+  let active = true;
+  const controller = new AbortController();
+  const guard = () => {
+   if (!active) throw Error("画面を再読み込みしてログインしてください。");
+  };
   // Isolate the real UI trial from the existing integration fixture data.
   const storage = {
    getItem: key => window.localStorage.getItem("nippo.v18.app-preview:" + key),
    setItem: (key, value) => window.localStorage.setItem("nippo.v18.app-preview:" + key, value),
    removeItem: key => window.localStorage.removeItem("nippo.v18.app-preview:" + key)
   };
-  let active = true;
+  const accountStorage = Object.fromEntries(Object.entries(storage).map(([name, action]) => [
+   name, (...args) => { guard(); return action(...args); }
+  ]));
   let release;
   const lifetime = new Promise(resolve => { release = resolve; });
-  const guard = () => {
-   if (!active) throw Error("画面を再読み込みしてログインしてください。");
-  };
   const close = () => {
    active = false;
+   controller.abort();
    app.hidden = true;
    navigation.hidden = true;
    release();
@@ -66,11 +74,52 @@ async function start() {
   };
   document.addEventListener("visibilitychange", revalidate);
   const interval = setInterval(revalidate, 15000);
-  try {
-   const facade = legacyStorage({storage, owner:user.id, employee:user.display_name, onSaved:updateStatus});
-   function updateStatus() {
-    status.textContent = user.display_name + " ／ 端末保存・送信待ち " + facade.pendingCount() + "件";
+  const store = accountStore(accountStorage,user.id);
+  const transport = cloudTransport((url,options) => fetch(url,{
+   ...options, signal:AbortSignal.any([controller.signal,AbortSignal.timeout(8000)])
+  }),{prefix:"/preview-sync"});
+  let syncing = false, problem = "";
+  function updateStatus() {
+   if (!active) return;
+   const {pending} = store.read();
+   const held = pending.filter(op => op.held).length;
+   status.textContent = user.display_name + " ／ " + (syncing?"同期中":problem||"端末保存") +
+    "・送信待ち " + pending.length + "件" + (held?"（競合保留 "+held+"件）":"");
+  }
+  async function sync(receive = false) {
+   if (!active || syncing || (!receive && !store.read().pending.some(op => !op.held))) return;
+   syncing = true;
+   problem = "";
+   try {
+    updateStatus();
+    await synchronize(store,transport,{receive});
+   } catch (error) {
+    if (!active) return;
+    if (error.status===401 || error.status===403) {
+     close();
+     status.textContent = "ログイン状態が変更されました。日報画面を開き直してください。";
+     return;
+    }
+    problem = "同期を完了できませんでした";
+   } finally {
+    syncing = false;
+    updateStatus();
    }
+  }
+  const sendPending = () => { void sync(); };
+  refresh.addEventListener("click",event => {
+   if (active && !app.hidden && !confirm("最新データを読み込みます。入力途中の内容は保存されません。続けますか？")) {
+    event.preventDefault();
+   }
+  });
+  window.addEventListener("online",sendPending);
+  const retry = setInterval(sendPending,15000);
+  try {
+   // Receive only before the legacy UI loads its in-memory snapshot.
+   await sync(true);
+   guard();
+   const facade = legacyStorage({storage:accountStorage, owner:user.id, employee:user.display_name,
+    onSaved:() => { updateStatus(); sendPending(); }});
    const guarded = Object.fromEntries(Object.entries(facade).map(([name, action]) => [
     name, (...args) => { guard(); return action(...args); }
    ]));
@@ -92,6 +141,8 @@ async function start() {
   } finally {
    close();
    clearInterval(interval);
+   clearInterval(retry);
+   window.removeEventListener("online",sendPending);
    document.removeEventListener("visibilitychange", revalidate);
   }
  });

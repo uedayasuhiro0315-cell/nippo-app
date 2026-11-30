@@ -13,7 +13,7 @@ export function legacyAppAssets() {
  let [, markup, ui] = parts;
  markup = replace(markup, /<main\b([^>]*)>/, markup.match(/<main\b[^>]*>/)[0].replace("<main", "<main hidden"));
  markup = replace(markup, /<div class="appTop">/, '<div class="appTop" hidden>');
- markup = replace(markup, /<body>/, '<body><div class="note"><span id="v18-storage-status" role="status">ログイン状態を確認中…</span> <a id="v18-login" href="/app-preview/">日報画面を開き直す</a></div>');
+ markup = replace(markup, /<body>/, '<body><div class="note"><span id="v18-storage-status" role="status">ログイン状態を確認中…</span> <a id="v18-login" href="/app-preview/">クラウドの最新データを読み込む</a></div>');
  markup = replace(markup, /<link[^>]*href="manifest\.webmanifest"[^>]*>/, "");
  markup = replace(markup, /日報は端末内保存 · 仕様書情報のみクラウド共有/, "開発用日報 · 端末保存");
  markup = replace(markup, /<strong>社員ごとの設定（このiPhone専用）<\/strong><label for="myEmployee">この端末を使う社員<\/label>/, '<strong>ログイン中の社員</strong><label for="myEmployee">社員名</label>');
@@ -57,7 +57,7 @@ export function legacyAppAssets() {
   "export-v16.js": ["text/javascript", exporter],
   "shared-spec.js": ["text/javascript", shared]
  };
- for (const name of ["legacy-app.mjs","legacy-storage.mjs","account-store.mjs","legacy-adapter.mjs","word-pages.mjs"]) {
+ for (const name of ["legacy-app.mjs","legacy-storage.mjs","cloud-transport.mjs","account-store.mjs","legacy-adapter.mjs","word-pages.mjs"]) {
   assets[name] = ["text/javascript", read("v18/"+name)];
  }
  for (const name of ["import-v9.js","rich-work.js"]) assets[name] = ["text/javascript", read(name)];

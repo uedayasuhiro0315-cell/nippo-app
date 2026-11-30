@@ -6,16 +6,20 @@ export async function appSync(req,db,user){
   if(!user)return reply({error:"unauthorized"},401);
   if(user.must_change_password)return reply({error:"password_change_required"},403);
   const url=new URL(req.url);
-  if(req.method==="GET"&&url.pathname==="/app-sync/items"){
+  const preview=url.pathname.startsWith("/preview-sync/");
+  const route=preview?"/preview-sync":"/app-sync";
+  // The colon is outside the legacy item-ID alphabet.
+  const namespace="preview:";
+  if(req.method==="GET"&&url.pathname===route+"/items"){
     const owner=url.searchParams.get("owner")||user.id;
-    if(owner!==user.id&&user.role!=="admin")return reply({error:"forbidden"},403);
+    if(owner!==user.id&&(preview||user.role!=="admin"))return reply({error:"forbidden"},403);
     const after=url.searchParams.get("after")||"";
     if(after.length>150)return reply({error:"bad_request"},400);
-    const rows=await db.prepare("SELECT kind,item_id,payload,revision,deleted,updated_at FROM v18_app_items WHERE owner_id=? AND (kind||':'||item_id)>? ORDER BY (kind||':'||item_id) LIMIT 101").bind(owner,after).all();
+    const rows=await db.prepare("SELECT kind,item_id,payload,revision,deleted,updated_at FROM v18_app_items WHERE owner_id=? AND (substr(item_id,1,8)=?)=? AND (kind||':'||item_id)>? ORDER BY (kind||':'||item_id) LIMIT 101").bind(owner,namespace,preview?1:0,after).all();
     const items=rows.results.slice(0,100);
-    return reply({items:items.map(x=>({...x,payload:JSON.parse(x.payload)})),next:rows.results.length>100?items.at(-1).kind+":"+items.at(-1).item_id:null});
+    return reply({items:items.map(x=>({...x,item_id:preview?x.item_id.slice(namespace.length):x.item_id,payload:JSON.parse(x.payload)})),next:rows.results.length>100?items.at(-1).kind+":"+items.at(-1).item_id:null});
   }
-  if(req.method!=="POST"||url.pathname!=="/app-sync/item")return reply({error:"not_found"},404);
+  if(req.method!=="POST"||url.pathname!==route+"/item")return reply({error:"not_found"},404);
   if(req.headers.get("Origin")!==url.origin)return reply({error:"forbidden"},403);
   if(!req.headers.get("Content-Type")?.startsWith("application/json"))return reply({error:"bad_request"},400);
   const reader=req.body?.getReader();if(!reader)return reply({error:"bad_request"},400);
@@ -25,11 +29,16 @@ export async function appSync(req,db,user){
   let b;try{b=JSON.parse(new TextDecoder().decode(bytes));}catch{return reply({error:"bad_request"},400);}
   if(!b||typeof b!=="object"||!kinds.has(b.kind)||!validId(b.item_id)||!Number.isSafeInteger(b.revision)||b.revision<0||b.revision>=Number.MAX_SAFE_INTEGER||typeof b.deleted!=="boolean"||(!b.deleted&&(!b.payload||typeof b.payload!=="object"||Array.isArray(b.payload))))return reply({error:"bad_request"},400);
   if(b.owner_id!==undefined&&b.owner_id!==user.id)return reply({error:"forbidden"},403);
+  if(preview){
+    if(!validId(b.operation_id))return reply({error:"bad_request"},400);
+    b.item_id=namespace+b.item_id;
+    b.operation_id=namespace+b.operation_id;
+  }
   const table="v18_app_items";
   const payload=JSON.stringify(b.deleted?{}:b.payload),now=Date.now();
   let result;
   if(b.operation_id!==undefined){
-    if(!validId(b.operation_id))return reply({error:"bad_request"},400);
+    if(!preview&&!validId(b.operation_id))return reply({error:"bad_request"},400);
     const hash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify([b.kind,b.item_id,b.revision,b.deleted,payload]))))).map(x=>x.toString(16).padStart(2,"0")).join("");
     const prior=await db.prepare("SELECT request_hash,result_json FROM v18_app_operations WHERE owner_id=? AND operation_id=?").bind(user.id,b.operation_id).first();
     if(prior)return prior.request_hash===hash?reply(JSON.parse(prior.result_json)):reply({error:"operation_id_reused"},409);

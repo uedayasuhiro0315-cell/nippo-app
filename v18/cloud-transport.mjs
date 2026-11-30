@@ -20,7 +20,7 @@ export function cloudTransport(fetcher=fetch,{prefix='/sync',owner=null}={}){
   }
  };
 }
-export async function synchronize(store,transport){
+export async function synchronize(store,transport,{receive=true}={}){
  const owner=store.read().owner;await transport.verify(owner);
  const rejected=[];
  for(;;){
@@ -33,6 +33,7 @@ export async function synchronize(store,transport){
    store.resolveRejected(op.operation_id,remote,"hold");rejected.push(op.operation_id);
   }
  }
+ if(!receive)return {rejected};
  const items=await transport.list();await transport.verify(owner);
  return {...store.receive(items),rejected};
 }
