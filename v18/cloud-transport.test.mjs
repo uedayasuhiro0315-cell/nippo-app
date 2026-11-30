@@ -1,0 +1,22 @@
+import assert from "node:assert/strict";
+import {cloudTransport,synchronize} from "./cloud-transport.mjs";
+const calls=[];
+const transport=cloudTransport(async(path,options)=>{
+ calls.push([path,options]);
+ return new Response(JSON.stringify(path==="/auth/me"?{user:{id:"a",must_change_password:0}}:path==="/sync/items"?{items:[{item_id:"a"}],next:"record:a"}:path.startsWith("/sync/items?")?{items:[{item_id:"b"}],next:null}:{ok:true,revision:1}));
+});
+await transport.verify("a");
+await assert.rejects(transport.verify("b"));
+assert.equal((await transport.list()).length,2);
+assert.equal((await transport.send({operation_id:"x"})).revision,1);
+assert.ok(calls.every(x=>x[1].credentials==="same-origin"&&x[1].cache==="no-store"));
+const bad=cloudTransport(async()=>new Response(JSON.stringify({error:"unauthorized"}),{status:401}));
+await assert.rejects(bad.verify("a"),e=>e.status===401);
+const op={operation_id:"x",kind:"record",item_id:"r"};
+let ack=0,received=0;
+const store={read:()=>({owner:"a"}),next:()=>ack?null:op,acknowledge:()=>ack++,receive:()=>{received++;return {conflicts:[]}}};
+await assert.rejects(synchronize(store,{verify:async()=>{},send:async()=>{throw Error("offline")}}));
+assert.equal(ack,0);assert.equal(received,0);
+await synchronize(store,{verify:async()=>{},send:async()=>({ok:true,revision:1}),list:async()=>[]});
+assert.equal(ack,1);assert.equal(received,1);
+console.log("Cloud transport tests passed");
