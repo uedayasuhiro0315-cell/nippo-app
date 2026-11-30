@@ -1,6 +1,6 @@
 import {accountStore} from "./account-store.mjs";
 import {cloudTransport,synchronize} from "./cloud-transport.mjs";
-export function appBridge({owner,storage=localStorage,locks=navigator.locks,transport=cloudTransport()}){
+export function appBridge({owner,storage=localStorage,locks=navigator.locks,transport=cloudTransport(fetch,{prefix:'/app-sync',owner})}){
  if(!locks?.request)throw Error("Account locking unavailable");
  const store=accountStore(storage,owner);
  const locked=fn=>locks.request("nippo-v18-dev-account:"+owner,fn);
