@@ -11,7 +11,7 @@ export function cloudTransport(fetcher=fetch,{prefix='/sync',owner=null}={}){
   send(op){return request(prefix+"/item",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(op)});},
   async list(){
    const items=[],seen=new Set();let cursor=null;
-   do{const page=await request(prefix+"/items?"+new URLSearchParams({... (owner?{owner}:{}),...(cursor?{after:cursor}:{})}));
+   do{const query=new URLSearchParams({...(owner?{owner}:{}),...(cursor?{after:cursor}:{})}).toString();const page=await request(prefix+"/items"+(query?"?"+query:""));
     if(!Array.isArray(page.items)||!(page.next===null||typeof page.next==="string"&&page.next))throw Error("Invalid page");
     items.push(...page.items);cursor=page.next;
     if(cursor&&seen.has(cursor))throw Error("Repeated cursor");seen.add(cursor);
@@ -28,7 +28,7 @@ export async function synchronize(store,transport){
   try{const result=await transport.send(op);store.acknowledge(op.operation_id,result);}
   catch(e){
    if(e.status!==409||e.code!=="conflict")throw e;
-   const items=await transport.list(),remote=items.find(x=>x.kind===op.kind&&x.item_id===op.item_id);
+   const items=await transport.list();await transport.verify(owner);const remote=items.find(x=>x.kind===op.kind&&x.item_id===op.item_id);
    if(!remote)throw e;
    store.resolveRejected(op.operation_id,remote,"hold");rejected.push(op.operation_id);
   }
