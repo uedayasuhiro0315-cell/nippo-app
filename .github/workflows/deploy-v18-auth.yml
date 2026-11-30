@@ -31,6 +31,7 @@ jobs:
           schema=$(curl -fsS -H "Authorization: Bearer $CF_TOKEN" -H "Content-Type: application/json" --data '{"sql":"SELECT name FROM sqlite_master WHERE type=\u0027table\u0027 AND name IN (\u0027v18_app_items\u0027,\u0027v18_app_operations\u0027,\u0027v18_word_pages\u0027)"}' "$base/d1/database/$id/query")
           jq -e '.success == true and (.result[0].results | length == 3)' <<<"$schema" >/dev/null
           node --check v18/app-sync-api.mjs
+          node --check v18/legacy-app.mjs
           node --check v18/sw.js
           node --check v18/worker.mjs
           node --check v18/auth-core.mjs
@@ -42,14 +43,26 @@ jobs:
           node --input-type=module -e 'import fs from "node:fs"; new Function(fs.readFileSync("v18/login.html","utf8").match(/<script>([\s\S]*)<\/script>/)[1]);'
           node --input-type=module <<'JS' > "$dir/worker.mjs"
           import fs from "node:fs";
+          import {legacyAppAssets} from "./v18/build-legacy-app.mjs";
           const html=fs.readFileSync("v18/login.html","utf8");
           const sw=fs.readFileSync("v18/sw.js","utf8");
           const worker=fs.readFileSync("v18/worker.mjs","utf8").replace('export default {','const api = {');
           const assets=Object.fromEntries(["app-bridge.mjs","account-store.mjs","legacy-adapter.mjs","word-pages.mjs","cloud-transport.mjs"].map(n=>["/integration/"+n,fs.readFileSync("v18/"+n,"utf8")]));
           const integration=fs.readFileSync("v18/integration.html","utf8");
           console.log(worker);
+          console.log("const previewAssets="+JSON.stringify(legacyAppAssets())+";");
+          console.log(`function preview(req,path){
+            if(req.method!=="GET"||!path.startsWith("/app-preview/"))return;
+            const asset=Object.hasOwn(previewAssets,path.slice(13))&&previewAssets[path.slice(13)];
+            if(!asset)return;
+            const [type,body,binary]=asset;
+            return new Response(binary?Uint8Array.from(atob(body),c=>c.charCodeAt(0)):body,{headers:{
+              "Content-Type":type+(type.startsWith("text/")?"; charset=utf-8":""),
+              "Cache-Control":"no-store","X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY","Referrer-Policy":"no-referrer"
+            }});
+          }`);
           console.log("const integrationAssets="+JSON.stringify(assets)+";const integrationHtml="+JSON.stringify(integration)+";");
-          console.log('export default {async fetch(req,env){const path=new URL(req.url).pathname;if(req.method==="GET"&&path==="/integration/")return new Response(integrationHtml,{headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store"}});if(req.method==="GET"&&Object.hasOwn(integrationAssets,path))return new Response(integrationAssets[path],{headers:{"Content-Type":"application/javascript; charset=utf-8","Cache-Control":"no-store"}});if(req.method==="GET"&&new URL(req.url).pathname==="/sw.js")return new Response('+JSON.stringify(sw)+',{headers:{"Content-Type":"application/javascript; charset=utf-8","Cache-Control":"no-cache","X-Content-Type-Options":"nosniff"}});if(req.method==="GET"&&new URL(req.url).pathname==="/")return new Response('+JSON.stringify(html)+',{headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY","Referrer-Policy":"no-referrer"}});return api.fetch(req,env);}};');
+          console.log('export default {async fetch(req,env){const path=new URL(req.url).pathname;const app=preview(req,path);if(app)return app;if(req.method==="GET"&&path==="/integration/")return new Response(integrationHtml,{headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store"}});if(req.method==="GET"&&Object.hasOwn(integrationAssets,path))return new Response(integrationAssets[path],{headers:{"Content-Type":"application/javascript; charset=utf-8","Cache-Control":"no-store"}});if(req.method==="GET"&&new URL(req.url).pathname==="/sw.js")return new Response('+JSON.stringify(sw)+',{headers:{"Content-Type":"application/javascript; charset=utf-8","Cache-Control":"no-cache","X-Content-Type-Options":"nosniff"}});if(req.method==="GET"&&new URL(req.url).pathname==="/")return new Response('+JSON.stringify(html)+',{headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY","Referrer-Policy":"no-referrer"}});return api.fetch(req,env);}};');
           JS
           node --check "$dir/worker.mjs"
           jq -nc --arg id "$id" '{main_module:"worker.mjs",compatibility_date:"2026-11-30",bindings:[{type:"d1",name:"DB",id:$id}]}' > "$dir/metadata.json"

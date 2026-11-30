@@ -2,7 +2,7 @@ name: Test v18 legacy adapter
 on:
   push:
     branches: [dev/v18-cloud-sync]
-    paths: ['v18/legacy-storage.mjs','v18/legacy-storage.test.mjs','v18/legacy-adapter.mjs','v18/legacy-adapter.test.mjs','v18/account-store.mjs','v18/push-sync.mjs','v18/cloud-transport.mjs','v18/word-pages.mjs','v18/app-bridge.mjs','v18/app-bridge.test.mjs','v18/word-pages.test.mjs','v18/cloud-transport.test.mjs','v18/account-store.test.mjs','.github/workflows/test-v18-adapter.yml']
+    paths: ['v18/legacy-app.mjs','v18/build-legacy-app.mjs','index.html','export-v16.js','shared-spec.js','import-v9.js','rich-work.js','v18/legacy-storage.mjs','v18/legacy-storage.test.mjs','v18/legacy-adapter.mjs','v18/legacy-adapter.test.mjs','v18/account-store.mjs','v18/push-sync.mjs','v18/cloud-transport.mjs','v18/word-pages.mjs','v18/app-bridge.mjs','v18/app-bridge.test.mjs','v18/word-pages.test.mjs','v18/cloud-transport.test.mjs','v18/account-store.test.mjs','.github/workflows/test-v18-adapter.yml']
 permissions:
   contents: read
 jobs:
@@ -19,5 +19,7 @@ jobs:
       - run: node v18/word-pages.test.mjs
       - run: node v18/app-bridge.test.mjs
       - run: node v18/legacy-storage.test.mjs
+      - run: node --check v18/legacy-app.mjs
+      - run: node --input-type=module -e 'import {legacyAppAssets} from "./v18/build-legacy-app.mjs"; legacyAppAssets();'
 
 # Test retry-safe transport.

@@ -11,13 +11,17 @@ export function legacyStorage({storage,owner,employee,onSaved=()=>{}}){
   if(key===EMP)return employee;
   return storage.getItem(prefix+key);
  }
+ function saveSnapshot(data,wordPages){
+  store.save({sites:data.sites,records:data.records,wordPages});
+  try{onSaved();}catch(error){console.error("Account save notification failed",error);}
+ }
  function setItem(key,value){
   if(key===EMP){if(value!==employee)throw Error("Employee identity is fixed");return;}
   if(key===MAIN||key===PAGES){
    const current=store.read().data,parsed=JSON.parse(value);
-   if(key===MAIN)store.save({sites:parsed.sites,records:parsed.records,wordPages:current.wordPages??{}});
-   else store.save({...current,wordPages:parsed});
-   onSaved();return;
+   if(key===MAIN)saveSnapshot(parsed,current.wordPages??{});
+   else saveSnapshot(current,parsed);
+   return;
   }
   storage.setItem(prefix+key,String(value));
  }
@@ -25,5 +29,5 @@ export function legacyStorage({storage,owner,employee,onSaved=()=>{}}){
   if([MAIN,PAGES,EMP].includes(key))throw Error("Protected account data");
   storage.removeItem(prefix+key);
  }
- return {getItem,setItem,removeItem};
+ return {getItem,setItem,removeItem,saveSnapshot,pendingCount:()=>store.read().pending.length};
 }
