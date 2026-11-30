@@ -6,7 +6,7 @@ export const randomToken = () => hex(crypto.getRandomValues(new Uint8Array(32)))
 export async function tokenHash(token) {
   return hex(await crypto.subtle.digest("SHA-256",encoder.encode(token)));
 }
-const ITERATIONS = 600000;
+const ITERATIONS = 100000;
 async function derive(password,salt) {
   const key = await crypto.subtle.importKey("raw",encoder.encode(password),"PBKDF2",false,["deriveBits"]);
   return hex(await crypto.subtle.deriveBits({name:"PBKDF2",hash:"SHA-256",salt:unhex(salt),iterations:ITERATIONS},key,256));
