@@ -63,3 +63,5 @@ jobs:
 # Deploy lost acknowledgement replay test.
 
 # Deploy tab serialization test.
+
+# Deploy session revalidation test.
