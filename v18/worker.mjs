@@ -4,7 +4,7 @@ const json=(data,status=200,extra={})=>new Response(JSON.stringify(data),{status
 const validPassword=p=>typeof p==="string"&&p.length>=1&&p.length<=128;
 const cookie=(token,age)=>"__Host-nippo_session="+token+"; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age="+age;
 const getToken=req=>req.headers.get("Cookie")?.match(/(?:^|;\s*)__Host-nippo_session=([a-f0-9]{64})(?:;|$)/)?.[1];
-const dummy="pbkdf2-sha256$600000$"+"0".repeat(64)+"$"+"0".repeat(64);
+const dummy="pbkdf2-sha256$100000$"+"0".repeat(64)+"$"+"0".repeat(64);
 const ttl=30*24*60*60;
 async function body(req){
   if(!req.headers.get("Content-Type")?.startsWith("application/json")) throw new Error("bad_request");
