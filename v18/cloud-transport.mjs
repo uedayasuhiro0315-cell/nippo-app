@@ -1,5 +1,5 @@
 // Same-origin authenticated transport; caller supplies the account lock.
-export function cloudTransport(fetcher=fetch){
+export function cloudTransport(fetcher=fetch,{prefix='/sync',owner=null}={}){
  async function request(path,options={}){
   const response=await fetcher(path,{...options,credentials:"same-origin",cache:"no-store"});
   const data=await response.json();
@@ -8,10 +8,10 @@ export function cloudTransport(fetcher=fetch){
  }
  return {
   async verify(owner){const data=await request("/auth/me");const user=data.user;if(!user||user.id!==owner||user.must_change_password)throw Error("Account mismatch");},
-  send(op){return request("/sync/item",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(op)});},
+  send(op){return request(prefix+"/item",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(op)});},
   async list(){
    const items=[],seen=new Set();let cursor=null;
-   do{const page=await request("/sync/items"+(cursor?"?after="+encodeURIComponent(cursor):""));
+   do{const page=await request(prefix+"/items?"+new URLSearchParams({... (owner?{owner}:{}),...(cursor?{after:cursor}:{})}));
     if(!Array.isArray(page.items)||!(page.next===null||typeof page.next==="string"&&page.next))throw Error("Invalid page");
     items.push(...page.items);cursor=page.next;
     if(cursor&&seen.has(cursor))throw Error("Repeated cursor");seen.add(cursor);
