@@ -1,0 +1,39 @@
+name: Provision v18 development database
+on:
+  push:
+    branches: [dev/v18-cloud-sync]
+    paths: [.github/workflows/provision-v18-db.yml]
+permissions: {}
+concurrency:
+  group: nippo-v18-dev-db
+  cancel-in-progress: false
+jobs:
+  provision:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Ensure development database exists
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/dev/v18-cloud-sync
+          test -n "$CF_TOKEN" && test -n "$CF_ACCOUNT"
+          url="https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/d1/database"
+          name="nippo-cloud-db-dev"
+          response=$(curl -fsS --max-time 30 -G -H "Authorization: Bearer $CF_TOKEN" --data-urlencode "name=$name" "$url")
+          jq -e '.success == true and (.result | type == "array")' <<<"$response" >/dev/null
+          count=$(jq --arg name "$name" '[.result[] | select(.name == $name)] | length' <<<"$response")
+          if [ "$count" = 1 ]; then
+            echo "Development database already exists."
+          elif [ "$count" = 0 ]; then
+            payload=$(jq -nc --arg name "$name" '{name:$name}')
+            response=$(curl -fsS --max-time 30 -X POST -H "Authorization: Bearer $CF_TOKEN" -H "Content-Type: application/json" --data "$payload" "$url")
+            jq -e --arg name "$name" '.success == true and .result.name == $name' <<<"$response" >/dev/null
+            echo "Development database created."
+          else
+            echo "Unexpected duplicate database names; stopping."
+            exit 1
+          fi
