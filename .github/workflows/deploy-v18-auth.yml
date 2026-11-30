@@ -13,7 +13,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
       - name: Deploy isolated test application
         env:
           CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -32,6 +34,8 @@ jobs:
           trap 'rm -rf "$dir"' EXIT
           cp v18/auth-core.mjs v18/sync-api.mjs "$dir/"
           node --check v18/sync-api.mjs
+          # Deploy persistent retry queue and idempotent sync API.
+          node --input-type=module -e 'import fs from "node:fs"; new Function(fs.readFileSync("v18/login.html","utf8").match(/<script>([\s\S]*)<\/script>/)[1]);'
           node --input-type=module <<'JS' > "$dir/worker.mjs"
           import fs from "node:fs";
           const html=fs.readFileSync("v18/login.html","utf8");
