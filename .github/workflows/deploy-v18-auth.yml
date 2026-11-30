@@ -1,0 +1,47 @@
+name: Deploy v18 authentication test
+on:
+  push:
+    branches: [dev/v18-cloud-sync]
+    paths: [.github/workflows/deploy-v18-auth.yml]
+permissions:
+  contents: read
+concurrency:
+  group: nippo-v18-dev-db
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Deploy isolated test application
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/dev/v18-cloud-sync
+          base="https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT"
+          db=$(curl -fsS -G -H "Authorization: Bearer $CF_TOKEN" --data-urlencode "name=nippo-cloud-db-dev" "$base/d1/database")
+          id=$(jq -er 'select(.success == true) | [.result[] | select(.name == "nippo-cloud-db-dev")] | select(length == 1) | .[0].uuid' <<<"$db")
+          [[ "$id" =~ ^[a-fA-F0-9-]{36}$ ]]
+          node --check v18/worker.mjs
+          node --check v18/auth-core.mjs
+          dir=$(mktemp -d)
+          trap 'rm -rf "$dir"' EXIT
+          cp v18/auth-core.mjs "$dir/"
+          node --input-type=module <<'JS' > "$dir/worker.mjs"
+          import fs from "node:fs";
+          const html=fs.readFileSync("v18/login.html","utf8");
+          const worker=fs.readFileSync("v18/worker.mjs","utf8").replace('export default {','const api = {');
+          console.log(worker);
+          console.log('export default {async fetch(req,env){if(req.method==="GET"&&new URL(req.url).pathname==="/")return new Response('+JSON.stringify(html)+',{headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY","Referrer-Policy":"no-referrer"}});return api.fetch(req,env);}};');
+          JS
+          node --check "$dir/worker.mjs"
+          jq -nc --arg id "$id" '{main_module:"worker.mjs",compatibility_date:"2026-11-30",bindings:[{type:"d1",name:"DB",id:$id}]}' > "$dir/metadata.json"
+          result=$(curl -fsS -X PUT -H "Authorization: Bearer $CF_TOKEN" -F "metadata=@$dir/metadata.json;type=application/json" -F "worker.mjs=@$dir/worker.mjs;type=application/javascript+module" -F "auth-core.mjs=@$dir/auth-core.mjs;type=application/javascript+module" "$base/workers/scripts/nippo-cloud-api-dev")
+          jq -e '.success == true' <<<"$result" >/dev/null
+          result=$(curl -fsS -X POST -H "Authorization: Bearer $CF_TOKEN" -H "Content-Type: application/json" --data '{"enabled":true}' "$base/workers/scripts/nippo-cloud-api-dev/subdomain")
+          jq -e '.success == true' <<<"$result" >/dev/null
+          echo "Development authentication application deployed."
