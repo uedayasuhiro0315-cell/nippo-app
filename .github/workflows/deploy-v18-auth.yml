@@ -45,3 +45,5 @@ jobs:
           result=$(curl -fsS -X POST -H "Authorization: Bearer $CF_TOKEN" -H "Content-Type: application/json" --data '{"enabled":true}' "$base/workers/scripts/nippo-cloud-api-dev/subdomain")
           jq -e '.success == true' <<<"$result" >/dev/null
           echo "Development authentication application deployed."
+
+# Redeploy development compatibility test.
