@@ -12,12 +12,12 @@ async function derive(password,salt) {
   return hex(await crypto.subtle.deriveBits({name:"PBKDF2",hash:"SHA-256",salt:unhex(salt),iterations:ITERATIONS},key,256));
 }
 export async function hashPassword(password) {
-  if(typeof password !== "string" || password.length < 12 || password.length > 128) throw new Error("invalid_password_length");
+  if(typeof password !== "string" || password.length < 1 || password.length > 128) throw new Error("invalid_password_length");
   const salt = randomToken();
   return "pbkdf2-sha256$"+ITERATIONS+"$"+salt+"$"+await derive(password,salt);
 }
 export async function verifyPassword(password,stored) {
-  if(typeof password !== "string" || password.length > 128 || typeof stored !== "string") return false;
+  if(typeof password !== "string" || password.length < 1 || password.length > 128 || typeof stored !== "string") return false;
   const [algorithm,iterations,salt,expected,...rest] = stored.split("$");
   if(rest.length || algorithm !== "pbkdf2-sha256" || iterations !== String(ITERATIONS) || !/^[a-f0-9]{64}$/.test(salt) || !/^[a-f0-9]{64}$/.test(expected)) return false;
   const actual = await derive(password,salt);
