@@ -1,0 +1,34 @@
+name: Initialize v18 Word page schema
+on:
+  push:
+    branches: [dev/v18-cloud-sync]
+    paths: [.github/workflows/init-v18-word-pages.yml]
+permissions: {}
+concurrency:
+  group: nippo-v18-dev-db
+  cancel-in-progress: false
+jobs:
+  initialize:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Initialize isolated sync tables
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/dev/v18-cloud-sync
+          url="https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/d1/database"
+          response=$(curl -fsS --max-time 30 -G -H "Authorization: Bearer $CF_TOKEN" --data-urlencode "name=nippo-cloud-db-dev" "$url")
+          id=$(jq -er 'select(.success == true) | [.result[] | select(.name == "nippo-cloud-db-dev")] | select(length == 1) | .[0].uuid' <<<"$response")
+          [[ "$id" =~ ^[a-fA-F0-9-]{36}$ ]]
+          sql=$(cat <<'SQL'
+          CREATE TABLE IF NOT EXISTS v18_word_pages (owner_id TEXT NOT NULL REFERENCES v18_users(id), kind TEXT NOT NULL CHECK(kind='word_page'), item_id TEXT NOT NULL, payload TEXT NOT NULL CHECK(json_valid(payload)), revision INTEGER NOT NULL CHECK(revision>=1), deleted INTEGER NOT NULL DEFAULT 0 CHECK(deleted IN (0,1)), updated_at INTEGER NOT NULL, PRIMARY KEY(owner_id,kind,item_id));
+          SQL
+          )
+          payload=$(jq -nc --arg sql "$sql" '{sql:$sql}')
+          response=$(curl -fsS --max-time 30 -H "Authorization: Bearer $CF_TOKEN" -H "Content-Type: application/json" --data "$payload" "$url/$id/query")
+          jq -e '.success == true and (.result | length > 0) and all(.result[]; .success == true)' <<<"$response" >/dev/null
+          echo "Development Word page schema initialized."
