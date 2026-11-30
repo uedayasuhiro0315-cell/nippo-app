@@ -1,5 +1,8 @@
 // Development-only account-scoped storage. Never reads or changes legacy keys.
 import {snapshotItems,diffSnapshots} from "./legacy-adapter.mjs";
+import {pageItems,diffPages} from "./word-pages.mjs";
+const allItems=data=>{const m=snapshotItems(data);for(const [id,item] of pageItems(data.wordPages??{}))m.set("word_page:"+id,item);return m;};
+const validPayload=(kind,id,payload)=>kind==="word_page"?pageItems({[payload?.key]:payload}).has(id):payload?.id===id;
 const clone=x=>JSON.parse(JSON.stringify(x));
 export function accountStore(storage,owner){
  if(typeof owner!=="string"||!/^[A-Za-z0-9_-]{1,128}$/.test(owner))throw Error("Invalid owner");
@@ -9,11 +12,11 @@ export function accountStore(storage,owner){
   if(raw===null)return {owner,version:1,data:{sites:[],records:[]},base:[],pending:[]};
   const s=JSON.parse(raw);
   if(s.owner!==owner||s.version!==1||!Array.isArray(s.base)||!Array.isArray(s.pending))throw Error("Invalid account state");
-  snapshotItems(s.data);return s;
+  allItems(s.data);return s;
  }
  function write(s){if(s.owner!==owner)throw Error("Owner mismatch");storage.setItem(key,JSON.stringify(s));}
  function save(data){
-  const s=read(),changes=diffSnapshots(s.data,data);
+  const s=read(),changes=[...diffSnapshots(s.data,data),...diffPages(s.data.wordPages??{},data.wordPages??{})];
   if(!changes.length)return clone(s);
   for(const change of changes){
    const same=x=>x.kind===change.kind&&x.item_id===change.item_id;
@@ -32,13 +35,13 @@ export function accountStore(storage,owner){
  // Merge a complete paginated remote listing; never infer deletion from absence.
  function receive(items){
   if(!Array.isArray(items))throw Error("Invalid remote listing");
-  const s=read(),local=snapshotItems(s.data),seen=new Set(),conflicts=[];
+  const s=read(),local=allItems(s.data),seen=new Set(),conflicts=[];
   for(const raw of items){
    const {kind,item_id,revision,payload}=raw;
-   if(!["site","record"].includes(kind)||typeof item_id!=="string"||!/^[A-Za-z0-9_-]{1,128}$/.test(item_id)||!Number.isSafeInteger(revision)||revision<1||![0,1,true,false].includes(raw.deleted))throw Error("Invalid remote item");
+   if(!["site","record","word_page"].includes(kind)||typeof item_id!=="string"||!/^[A-Za-z0-9_-]{1,128}$/.test(item_id)||!Number.isSafeInteger(revision)||revision<1||![0,1,true,false].includes(raw.deleted))throw Error("Invalid remote item");
    const deleted=Boolean(raw.deleted),key=kind+":"+item_id;
    if(seen.has(key))throw Error("Duplicate remote item");seen.add(key);
-   if(!deleted&&(!payload||payload.id!==item_id))throw Error("Invalid remote payload");
+   if(!deleted&&(!payload||!validPayload(kind,item_id,payload)))throw Error("Invalid remote payload");
    const same=x=>x.kind===kind&&x.item_id===item_id;
    const prior=s.base.find(same),pending=s.pending.filter(same);
    if(prior&&revision<=prior.revision)continue;
@@ -46,9 +49,9 @@ export function accountStore(storage,owner){
    s.base=s.base.filter(x=>!same(x));s.base.push({kind,item_id,revision,deleted,payload:deleted?{}:clone(payload)});
    if(deleted)local.delete(key);else local.set(key,{kind,item_id,payload:clone(payload)});
   }
-  const data={...s.data,sites:[],records:[]};
-  for(const item of local.values())data[item.kind==="site"?"sites":"records"].push(item.payload);
-  snapshotItems(data);s.data=data;write(s);return {conflicts,data:clone(data)};
+  const data={...s.data,sites:[],records:[],wordPages:{}};
+  for(const item of local.values()){if(item.kind==="word_page"){const {key,date,ids}=item.payload;data.wordPages[key]={date,ids};}else data[item.kind==="site"?"sites":"records"].push(item.payload);}
+  allItems(data);s.data=data;write(s);return {conflicts,data:clone(data)};
  }
  // Only resolve a confirmed server rejection, never an ambiguous network failure.
  function resolveRejected(operationId,remote,choice){
@@ -58,12 +61,13 @@ export function accountStore(storage,owner){
   if(choice==="hold"){op.held=true;write(s);return;}
   if(!["remote","local"].includes(choice))throw Error("Invalid choice");
   const deleted=Boolean(remote.deleted);
-  if(!deleted&&remote.payload?.id!==op.item_id)throw Error("Invalid remote payload");
-  const rows=s.data[op.kind==="site"?"sites":"records"],local=rows.find(x=>x.id===op.item_id);
+  if(!deleted&&!validPayload(op.kind,op.item_id,remote.payload))throw Error("Invalid remote payload");
+  const pages=op.kind==="word_page";const rows=pages?null:s.data[op.kind==="site"?"sites":"records"],local=pages?allItems(s.data).get("word_page:"+op.item_id)?.payload:rows.find(x=>x.id===op.item_id);
   if(choice==="local"&&deleted&&local)throw Error("Deleted remote item requires a new ID");
   s.pending=s.pending.filter(x=>!same(x));
   s.base=s.base.filter(x=>!same(x));s.base.push({kind:op.kind,item_id:op.item_id,revision:remote.revision,deleted,payload:deleted?{}:clone(remote.payload)});
-  if(choice==="remote"){const i=rows.findIndex(x=>x.id===op.item_id);if(i>=0)rows.splice(i,1);if(!deleted)rows.push(clone(remote.payload));}
+  if(choice==="remote"&&pages){s.data.wordPages??={};if(local)delete s.data.wordPages[local.key];if(!deleted){const {key,date,ids}=remote.payload;s.data.wordPages[key]={date,ids};}}
+  else if(choice==="remote"){const i=rows.findIndex(x=>x.id===op.item_id);if(i>=0)rows.splice(i,1);if(!deleted)rows.push(clone(remote.payload));}
   else if(!deleted){s.pending.push({kind:op.kind,item_id:op.item_id,owner_id:owner,revision:remote.revision,operation_id:crypto.randomUUID(),deleted:!local,...(local?{payload:clone(local)}:{})});}
   snapshotItems(s.data);write(s);
  }
