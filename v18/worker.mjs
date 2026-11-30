@@ -1,3 +1,4 @@
+import {sync} from "./sync-api.mjs";
 import {randomToken,tokenHash,hashPassword,verifyPassword,readSession,revokeSession} from "./auth-core.mjs";
 const headers={"Content-Type":"application/json","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"};
 const json=(data,status=200,extra={})=>new Response(JSON.stringify(data),{status,headers:{...headers,...extra}});
@@ -44,6 +45,7 @@ export default {async fetch(req,env){
       return json({ok:true,user:{id:u.id,display_name:u.display_name,role:u.role,must_change_password:u.must_change_password}},200,{"Set-Cookie":cookie(token,ttl)});
     }
     const token=getToken(req);
+    if(path.startsWith("/sync/"))return await sync(req,db,await readSession(db,token,now));
     if(req.method==="POST"&&path==="/auth/logout"){await revokeSession(db,token);return json({ok:true},200,{"Set-Cookie":cookie("",0)});}
     if(!["/auth/me","/auth/password"].includes(path))return json({error:"not_found"},404);
     const user=await readSession(db,token,now);
