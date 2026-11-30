@@ -1,6 +1,6 @@
 import {sync} from "./sync-api.mjs";
 import {randomToken,tokenHash,hashPassword,verifyPassword,readSession,revokeSession} from "./auth-core.mjs";
-const headers={"Content-Type":"application/json","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"};
+const headers={"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"};
 const json=(data,status=200,extra={})=>new Response(JSON.stringify(data),{status,headers:{...headers,...extra}});
 const validPassword=p=>typeof p==="string"&&p.length>=1&&p.length<=128;
 const cookie=(token,age)=>"__Host-nippo_session="+token+"; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age="+age;
@@ -45,6 +45,7 @@ export default {async fetch(req,env){
       return json({ok:true,user:{id:u.id,display_name:u.display_name,role:u.role,must_change_password:u.must_change_password}},200,{"Set-Cookie":cookie(token,ttl)});
     }
     const token=getToken(req);
+    if(path==="/admin/users"&&req.method==="POST"){const actor=await readSession(db,token,now);if(!actor)return json({error:"unauthorized"},401);if(actor.role!=="admin"||actor.must_change_password)return json({error:"forbidden"},403);const b=await body(req);if(typeof b?.login_id!=="string"||!/^[a-zA-Z0-9_-]{1,64}$/.test(b.login_id)||typeof b.display_name!=="string"||!b.display_name.trim()||b.display_name.trim().length>80||!validPassword(b.password))return json({error:"bad_request"},400);const id=crypto.randomUUID(),hash=await hashPassword(b.password);const result=await db.prepare("INSERT INTO v18_users(id,login_id,display_name,password_hash,role,active,must_change_password,created_at,updated_at) VALUES(?,?,?,?,'employee',1,1,?,?) ON CONFLICT(login_id) DO NOTHING").bind(id,b.login_id.toLowerCase(),b.display_name.trim(),hash,now,now).run();if(result.meta.changes!==1)return json({error:"duplicate_login"},409);return json({ok:true,id},201);}
     if(path==="/admin/users"&&req.method==="GET"){const actor=await readSession(db,token,now);if(!actor)return json({error:"unauthorized"},401);if(actor.role!=="admin"||actor.must_change_password)return json({error:"forbidden"},403);const rows=await db.prepare("SELECT id,login_id,display_name,role,active,must_change_password FROM v18_users ORDER BY login_id").all();return json({users:rows.results});}
     if(path.startsWith("/sync/"))return await sync(req,db,await readSession(db,token,now));
     if(req.method==="POST"&&path==="/auth/logout"){await revokeSession(db,token);return json({ok:true},200,{"Set-Cookie":cookie("",0)});}
