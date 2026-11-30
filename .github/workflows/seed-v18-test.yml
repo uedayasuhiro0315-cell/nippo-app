@@ -34,8 +34,8 @@ jobs:
           const quote=s=>"'"+String(s).replaceAll("'","''")+"'";
           const sql=accounts.map(([login,name,role,password])=>{
             const salt=crypto.randomBytes(32);
-            const hash="pbkdf2-sha256$600000$"+salt.toString("hex")+"$"+crypto.pbkdf2Sync(password,salt,600000,32,"sha256").toString("hex");
-            return "INSERT INTO v18_users(id,login_id,display_name,password_hash,role,active,must_change_password,created_at,updated_at) VALUES("+[crypto.randomUUID(),login,name,hash,role,1,1,now,now].map(quote).join(",")+") ON CONFLICT(login_id) DO NOTHING;";
+            const hash="pbkdf2-sha256$100000$"+salt.toString("hex")+"$"+crypto.pbkdf2Sync(password,salt,100000,32,"sha256").toString("hex");
+            return "INSERT INTO v18_users(id,login_id,display_name,password_hash,role,active,must_change_password,created_at,updated_at) VALUES("+[crypto.randomUUID(),login,name,hash,role,1,1,now,now].map(quote).join(",")+") ON CONFLICT(login_id) DO UPDATE SET password_hash=excluded.password_hash,updated_at=excluded.updated_at WHERE v18_users.must_change_password=1 AND v18_users.password_hash LIKE \'pbkdf2-sha256$600000$%\';";
           }).join("\n");
           process.stdout.write(JSON.stringify({sql}));
           JS
