@@ -45,6 +45,7 @@ export default {async fetch(req,env){
       return json({ok:true,user:{id:u.id,display_name:u.display_name,role:u.role,must_change_password:u.must_change_password}},200,{"Set-Cookie":cookie(token,ttl)});
     }
     const token=getToken(req);
+    if(path==="/admin/users"&&req.method==="GET"){const actor=await readSession(db,token,now);if(!actor)return json({error:"unauthorized"},401);if(actor.role!=="admin"||actor.must_change_password)return json({error:"forbidden"},403);const rows=await db.prepare("SELECT id,login_id,display_name,role,active,must_change_password FROM v18_users ORDER BY login_id").all();return json({users:rows.results});}
     if(path.startsWith("/sync/"))return await sync(req,db,await readSession(db,token,now));
     if(req.method==="POST"&&path==="/auth/logout"){await revokeSession(db,token);return json({ok:true},200,{"Set-Cookie":cookie("",0)});}
     if(!["/auth/me","/auth/password"].includes(path))return json({error:"not_found"},404);
