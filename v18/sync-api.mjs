@@ -1,5 +1,5 @@
 // Development sync API. All writes are scoped to the authenticated owner.
-const kinds=new Set(["record","site","memo","person"]);
+const kinds=new Set(["record","site","memo","person","word_page"]);
 const validId=s=>typeof s==="string"&&/^[A-Za-z0-9_-]{1,128}$/.test(s);
 const reply=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{"Content-Type":"application/json","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
 export async function sync(req,db,user){
@@ -11,7 +11,7 @@ export async function sync(req,db,user){
     if(owner!==user.id&&user.role!=="admin")return reply({error:"forbidden"},403);
     const after=url.searchParams.get("after")||"";
     if(after.length>150)return reply({error:"bad_request"},400);
-    const rows=await db.prepare("SELECT kind,item_id,payload,revision,deleted,updated_at FROM v18_sync_items WHERE owner_id=? AND (kind||':'||item_id)>? ORDER BY (kind||':'||item_id) LIMIT 101").bind(owner,after).all();
+    const rows=await db.prepare("SELECT kind,item_id,payload,revision,deleted,updated_at FROM (SELECT * FROM v18_sync_items UNION ALL SELECT * FROM v18_word_pages) WHERE owner_id=? AND (kind||':'||item_id)>? ORDER BY (kind||':'||item_id) LIMIT 101").bind(owner,after).all();
     const items=rows.results.slice(0,100);
     return reply({items:items.map(x=>({...x,payload:JSON.parse(x.payload)})),next:rows.results.length>100?items.at(-1).kind+":"+items.at(-1).item_id:null});
   }
@@ -25,6 +25,7 @@ export async function sync(req,db,user){
   let b;try{b=JSON.parse(new TextDecoder().decode(bytes));}catch{return reply({error:"bad_request"},400);}
   if(!b||typeof b!=="object"||!kinds.has(b.kind)||!validId(b.item_id)||!Number.isSafeInteger(b.revision)||b.revision<0||b.revision>=Number.MAX_SAFE_INTEGER||typeof b.deleted!=="boolean"||(!b.deleted&&(!b.payload||typeof b.payload!=="object"||Array.isArray(b.payload))))return reply({error:"bad_request"},400);
   if(b.owner_id!==undefined&&b.owner_id!==user.id)return reply({error:"forbidden"},403);
+  const table=b.kind==="word_page"?"v18_word_pages":"v18_sync_items";
   const payload=JSON.stringify(b.deleted?{}:b.payload),now=Date.now();
   let result;
   if(b.operation_id!==undefined){
@@ -34,7 +35,7 @@ export async function sync(req,db,user){
     if(prior)return prior.request_hash===hash?reply(JSON.parse(prior.result_json)):reply({error:"operation_id_reused"},409);
     if(b.revision===0&&b.deleted)return reply({error:"bad_request"},400);
     const guard="NOT EXISTS(SELECT 1 FROM v18_sync_operations WHERE owner_id=? AND operation_id=?)";
-    const mutation=b.revision===0?db.prepare("INSERT INTO v18_sync_items(owner_id,kind,item_id,payload,revision,deleted,updated_at) SELECT ?,?,?,?,1,0,? WHERE "+guard+" ON CONFLICT(owner_id,kind,item_id) DO NOTHING").bind(user.id,b.kind,b.item_id,payload,now,user.id,b.operation_id):db.prepare("UPDATE v18_sync_items SET payload=?,revision=revision+1,deleted=?,updated_at=? WHERE owner_id=? AND kind=? AND item_id=? AND revision=? AND deleted=0 AND "+guard).bind(payload,b.deleted?1:0,now,user.id,b.kind,b.item_id,b.revision,user.id,b.operation_id);
+    const mutation=b.revision===0?db.prepare("INSERT INTO "+table+"(owner_id,kind,item_id,payload,revision,deleted,updated_at) SELECT ?,?,?,?,1,0,? WHERE "+guard+" ON CONFLICT(owner_id,kind,item_id) DO NOTHING").bind(user.id,b.kind,b.item_id,payload,now,user.id,b.operation_id):db.prepare("UPDATE "+table+" SET payload=?,revision=revision+1,deleted=?,updated_at=? WHERE owner_id=? AND kind=? AND item_id=? AND revision=? AND deleted=0 AND "+guard).bind(payload,b.deleted?1:0,now,user.id,b.kind,b.item_id,b.revision,user.id,b.operation_id);
     const saved=JSON.stringify({ok:true,revision:b.revision+1});
     await db.batch([mutation,db.prepare("INSERT INTO v18_sync_operations(owner_id,operation_id,request_hash,result_json,created_at) SELECT ?,?,?,?,? WHERE changes()=1 ON CONFLICT(owner_id,operation_id) DO NOTHING").bind(user.id,b.operation_id,hash,saved,now)]);
     const op=await db.prepare("SELECT request_hash,result_json FROM v18_sync_operations WHERE owner_id=? AND operation_id=?").bind(user.id,b.operation_id).first();
@@ -43,9 +44,9 @@ export async function sync(req,db,user){
   }
   if(b.revision===0){
     if(b.deleted)return reply({error:"bad_request"},400);
-    result=await db.prepare("INSERT INTO v18_sync_items(owner_id,kind,item_id,payload,revision,deleted,updated_at) VALUES(?,?,?,?,1,0,?) ON CONFLICT(owner_id,kind,item_id) DO NOTHING").bind(user.id,b.kind,b.item_id,payload,now).run();
+    result=await db.prepare("INSERT INTO "+table+"(owner_id,kind,item_id,payload,revision,deleted,updated_at) VALUES(?,?,?,?,1,0,?) ON CONFLICT(owner_id,kind,item_id) DO NOTHING").bind(user.id,b.kind,b.item_id,payload,now).run();
   }else{
-    result=await db.prepare("UPDATE v18_sync_items SET payload=?,revision=revision+1,deleted=?,updated_at=? WHERE owner_id=? AND kind=? AND item_id=? AND revision=? AND deleted=0").bind(payload,b.deleted?1:0,now,user.id,b.kind,b.item_id,b.revision).run();
+    result=await db.prepare("UPDATE "+table+" SET payload=?,revision=revision+1,deleted=?,updated_at=? WHERE owner_id=? AND kind=? AND item_id=? AND revision=? AND deleted=0").bind(payload,b.deleted?1:0,now,user.id,b.kind,b.item_id,b.revision).run();
   }
   if(result.meta.changes!==1)return reply({error:"conflict"},409);
   return reply({ok:true,revision:b.revision+1});
