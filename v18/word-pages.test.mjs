@@ -1,0 +1,11 @@
+import assert from "node:assert/strict";
+import {pageItems,diffPages} from "./word-pages.mjs";
+const a={"site_1::1":{date:"2026-11-20",ids:["r1"]}};
+const b={...a,"site_1::2":{date:"2026-11-30",ids:["r2"]}};
+assert.equal(pageItems(a).size,1);
+assert.equal(diffPages(a,b).length,1);
+assert.equal(diffPages(a,b)[0].item_id,"site_1_2");
+assert.equal(diffPages(b,a)[0].deleted,true);
+assert.deepEqual(diffPages(a,a),[]);
+assert.throws(()=>pageItems({"bad":{date:"",ids:[]}}));
+console.log("Word page tests passed");
