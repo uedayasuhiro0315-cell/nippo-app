@@ -53,3 +53,16 @@ assert.equal(a.receive([{...remoteRecord,revision:1,deleted:0,payload:data.recor
 assert.throws(()=>a.receive([remoteSite,remoteSite]));
 assert.equal(b.read().data.sites.length,0);
 console.log("Remote merge tests passed");
+
+const rejected=a.next();
+const remoteConflict={...remoteSite,revision:5,payload:{id:"s1",name:"Other PC"}};
+a.resolveRejected(rejected.operation_id,remoteConflict,"hold");
+assert.equal(a.next(),null);
+a.save({sites:[{id:"s1",name:"Local"},{id:"s2",name:"Independent"}],records:[]});
+const independent=a.next();assert.equal(independent.item_id,"s2");
+a.acknowledge(independent.operation_id,{ok:true,revision:1});
+a.resolveRejected(rejected.operation_id,remoteConflict,"local");
+const retry=a.next();assert.equal(retry.revision,5);assert.notEqual(retry.operation_id,rejected.operation_id);
+a.resolveRejected(retry.operation_id,{...remoteConflict,revision:6},"remote");
+assert.equal(a.read().data.sites.find(x=>x.id==="s1").name,"Other PC");
+assert.equal(a.next(),null);
