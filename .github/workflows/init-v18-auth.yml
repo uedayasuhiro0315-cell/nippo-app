@@ -1,0 +1,39 @@
+name: Initialize v18 auth schema
+on:
+  push:
+    branches: [dev/v18-cloud-sync]
+    paths: [.github/workflows/init-v18-auth.yml]
+permissions: {}
+concurrency:
+  group: nippo-v18-dev-db
+  cancel-in-progress: false
+jobs:
+  initialize:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Initialize isolated authentication tables
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/dev/v18-cloud-sync
+          url="https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/d1/database"
+          response=$(curl -fsS --max-time 30 -G -H "Authorization: Bearer $CF_TOKEN" --data-urlencode "name=nippo-cloud-db-dev" "$url")
+          id=$(jq -er 'select(.success == true) | [.result[] | select(.name == "nippo-cloud-db-dev")] | select(length == 1) | .[0].uuid' <<<"$response")
+          [[ "$id" =~ ^[a-fA-F0-9-]{36}$ ]]
+          sql=$(cat <<'SQL'
+          CREATE TABLE IF NOT EXISTS v18_users (id TEXT PRIMARY KEY NOT NULL, login_id TEXT NOT NULL UNIQUE COLLATE NOCASE, display_name TEXT NOT NULL, password_hash TEXT NOT NULL, role TEXT NOT NULL CHECK(role IN ('admin','employee')), active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1)), must_change_password INTEGER NOT NULL DEFAULT 1 CHECK(must_change_password IN (0,1)), created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+          CREATE TABLE IF NOT EXISTS v18_sessions (token_hash TEXT PRIMARY KEY NOT NULL, user_id TEXT NOT NULL REFERENCES v18_users(id) ON DELETE CASCADE, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL);
+          CREATE INDEX IF NOT EXISTS v18_sessions_user ON v18_sessions(user_id);
+          CREATE INDEX IF NOT EXISTS v18_sessions_expiry ON v18_sessions(expires_at);
+          CREATE TABLE IF NOT EXISTS v18_auth_limits (bucket TEXT PRIMARY KEY NOT NULL, attempts INTEGER NOT NULL, window_start INTEGER NOT NULL, blocked_until INTEGER NOT NULL DEFAULT 0);
+          CREATE TABLE IF NOT EXISTS v18_auth_audit (id TEXT PRIMARY KEY NOT NULL, actor_id TEXT, target_id TEXT, action TEXT NOT NULL, created_at INTEGER NOT NULL);
+          SQL
+          )
+          payload=$(jq -nc --arg sql "$sql" '{sql:$sql}')
+          response=$(curl -fsS --max-time 30 -H "Authorization: Bearer $CF_TOKEN" -H "Content-Type: application/json" --data "$payload" "$url/$id/query")
+          jq -e '.success == true and (.result | length > 0) and all(.result[]; .success == true)' <<<"$response" >/dev/null
+          echo "Development authentication schema initialized."
