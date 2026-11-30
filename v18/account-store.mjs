@@ -29,5 +29,26 @@ export function accountStore(storage,owner){
  }
  function next(){const s=read();const op=s.pending[0];if(!op)return null;if(!op.sent){op.sent=true;write(s);}const {sent,...request}=op;return clone(request);}
  function acknowledge(id,result){const s=read(),op=s.pending[0];if(!op||!op.sent||op.operation_id!==id||result?.ok!==true||result.revision!==op.revision+1)throw Error("Invalid acknowledgement");s.base=s.base.filter(x=>x.kind!==op.kind||x.item_id!==op.item_id);s.base.push({kind:op.kind,item_id:op.item_id,revision:result.revision,deleted:op.deleted,payload:op.deleted?{}:op.payload});s.pending.shift();write(s);}
- return {read,save,next,acknowledge};
+ // Merge a complete paginated remote listing; never infer deletion from absence.
+ function receive(items){
+  if(!Array.isArray(items))throw Error("Invalid remote listing");
+  const s=read(),local=snapshotItems(s.data),seen=new Set(),conflicts=[];
+  for(const raw of items){
+   const {kind,item_id,revision,payload}=raw;
+   if(!["site","record"].includes(kind)||typeof item_id!=="string"||!/^[A-Za-z0-9_-]{1,128}$/.test(item_id)||!Number.isSafeInteger(revision)||revision<1||![0,1,true,false].includes(raw.deleted))throw Error("Invalid remote item");
+   const deleted=Boolean(raw.deleted),key=kind+":"+item_id;
+   if(seen.has(key))throw Error("Duplicate remote item");seen.add(key);
+   if(!deleted&&(!payload||payload.id!==item_id))throw Error("Invalid remote payload");
+   const same=x=>x.kind===kind&&x.item_id===item_id;
+   const prior=s.base.find(same),pending=s.pending.filter(same);
+   if(prior&&revision<=prior.revision)continue;
+   if(pending.length){conflicts.push({kind,item_id,remote:clone(raw),local:clone(local.get(key)?.payload??null)});continue;}
+   s.base=s.base.filter(x=>!same(x));s.base.push({kind,item_id,revision,deleted,payload:deleted?{}:clone(payload)});
+   if(deleted)local.delete(key);else local.set(key,{kind,item_id,payload:clone(payload)});
+  }
+  const data={...s.data,sites:[],records:[]};
+  for(const item of local.values())data[item.kind==="site"?"sites":"records"].push(item.payload);
+  snapshotItems(data);s.data=data;write(s);return {conflicts,data:clone(data)};
+ }
+ return {read,save,next,acknowledge,receive};
 }
