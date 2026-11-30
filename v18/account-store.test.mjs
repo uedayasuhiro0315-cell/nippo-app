@@ -38,3 +38,18 @@ await assert.rejects(pushPending(a,async op=>{sent=op;throw Error("lost response
 assert.equal(a.read().pending.length,1);
 assert.equal(await pushPending(a,async op=>{assert.deepEqual(op,sent);return {ok:true,revision:3};}),1);
 assert.equal(a.read().pending.length,0);
+
+const remoteSite={kind:"site",item_id:"s1",revision:4,deleted:0,payload:{id:"s1",name:"Remote"}};
+assert.equal(a.receive([remoteSite]).data.sites[0].name,"Remote");
+a.save({sites:[{id:"s1",name:"Local"}],records:[{...data.records[0],work:"B"}]});
+const conflict=a.receive([{...remoteSite,revision:5,payload:{id:"s1",name:"Other PC"}}]);
+assert.equal(conflict.conflicts.length,1);
+assert.equal(conflict.data.sites[0].name,"Local");
+assert.equal(a.read().pending.length,1);
+assert.equal(a.receive([]).data.records.length,1);
+const remoteRecord={kind:"record",item_id:"r1",revision:2,deleted:1,payload:{}};
+assert.equal(a.receive([remoteRecord]).data.records.length,0);
+assert.equal(a.receive([{...remoteRecord,revision:1,deleted:0,payload:data.records[0]}]).data.records.length,0);
+assert.throws(()=>a.receive([remoteSite,remoteSite]));
+assert.equal(b.read().data.sites.length,0);
+console.log("Remote merge tests passed");
