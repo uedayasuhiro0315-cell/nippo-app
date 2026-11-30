@@ -53,3 +53,5 @@ jobs:
           jq -e '.success == true' <<<"$result" >/dev/null
           echo "Development authentication application deployed."
 
+
+# Deploy conflict resolution test.
