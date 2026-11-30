@@ -30,7 +30,8 @@ jobs:
           node --check v18/auth-core.mjs
           dir=$(mktemp -d)
           trap 'rm -rf "$dir"' EXIT
-          cp v18/auth-core.mjs "$dir/"
+          cp v18/auth-core.mjs v18/sync-api.mjs "$dir/"
+          node --check v18/sync-api.mjs
           node --input-type=module <<'JS' > "$dir/worker.mjs"
           import fs from "node:fs";
           const html=fs.readFileSync("v18/login.html","utf8");
@@ -40,13 +41,9 @@ jobs:
           JS
           node --check "$dir/worker.mjs"
           jq -nc --arg id "$id" '{main_module:"worker.mjs",compatibility_date:"2026-11-30",bindings:[{type:"d1",name:"DB",id:$id}]}' > "$dir/metadata.json"
-          result=$(curl -fsS -X PUT -H "Authorization: Bearer $CF_TOKEN" -F "metadata=@$dir/metadata.json;type=application/json" -F "worker.mjs=@$dir/worker.mjs;type=application/javascript+module" -F "auth-core.mjs=@$dir/auth-core.mjs;type=application/javascript+module" "$base/workers/scripts/nippo-cloud-api-dev")
+          result=$(curl -fsS -X PUT -H "Authorization: Bearer $CF_TOKEN" -F "metadata=@$dir/metadata.json;type=application/json" -F "worker.mjs=@$dir/worker.mjs;type=application/javascript+module" -F "auth-core.mjs=@$dir/auth-core.mjs;type=application/javascript+module" -F "sync-api.mjs=@$dir/sync-api.mjs;type=application/javascript+module" "$base/workers/scripts/nippo-cloud-api-dev")
           jq -e '.success == true' <<<"$result" >/dev/null
           result=$(curl -fsS -X POST -H "Authorization: Bearer $CF_TOKEN" -H "Content-Type: application/json" --data '{"enabled":true}' "$base/workers/scripts/nippo-cloud-api-dev/subdomain")
           jq -e '.success == true' <<<"$result" >/dev/null
           echo "Development authentication application deployed."
 
-          # Reset development counters after deployment.
-          result=$(curl -fsS -H "Authorization: Bearer $CF_TOKEN" -H "Content-Type: application/json" --data '{"sql":"DELETE FROM v18_auth_limits"}' "$base/d1/database/$id/query")
-          jq -e '.success == true and (.result | all(.success == true))' <<<"$result" >/dev/null
-          echo "Development test rate limits reset."
