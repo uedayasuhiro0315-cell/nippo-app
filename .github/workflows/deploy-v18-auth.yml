@@ -61,3 +61,5 @@ jobs:
 # Deploy persistent conflict hold test.
 
 # Deploy lost acknowledgement replay test.
+
+# Deploy tab serialization test.
