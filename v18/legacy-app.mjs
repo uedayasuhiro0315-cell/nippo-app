@@ -24,7 +24,7 @@ function loadScript(src) {
 async function start() {
  const user = await session();
  if (!user || user.must_change_password) {
-  status.textContent = "ログインと初期パスワードの変更を完了してください。";
+  location.replace("/?next=/app-preview/");
   return;
  }
  if (!navigator.locks) throw Error("このブラウザーでは安全に保存するためのロックを利用できません。");
