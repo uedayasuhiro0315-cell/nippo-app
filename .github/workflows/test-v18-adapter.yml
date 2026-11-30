@@ -2,7 +2,7 @@ name: Test v18 legacy adapter
 on:
   push:
     branches: [dev/v18-cloud-sync]
-    paths: ['v18/legacy-adapter.mjs','v18/legacy-adapter.test.mjs','v18/account-store.mjs','v18/push-sync.mjs','v18/cloud-transport.mjs','v18/cloud-transport.test.mjs','v18/account-store.test.mjs','.github/workflows/test-v18-adapter.yml']
+    paths: ['v18/legacy-adapter.mjs','v18/legacy-adapter.test.mjs','v18/account-store.mjs','v18/push-sync.mjs','v18/cloud-transport.mjs','v18/word-pages.mjs','v18/word-pages.test.mjs','v18/cloud-transport.test.mjs','v18/account-store.test.mjs','.github/workflows/test-v18-adapter.yml']
 permissions:
   contents: read
 jobs:
@@ -16,5 +16,6 @@ jobs:
 
       - run: node v18/account-store.test.mjs
       - run: node v18/cloud-transport.test.mjs
+      - run: node v18/word-pages.test.mjs
 
 # Test retry-safe transport.
