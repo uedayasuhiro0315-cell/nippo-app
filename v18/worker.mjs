@@ -38,6 +38,7 @@ export default {async fetch(req,env){
       const u=await db.prepare("SELECT * FROM v18_users WHERE login_id=? COLLATE NOCASE").bind(login).first();
       const verified=await verifyPassword(b.password,u?.password_hash||dummy);
       if(!verified||!u?.active)return json({error:"invalid_credentials"},401);
+      await db.prepare("DELETE FROM v18_auth_limits WHERE bucket=?").bind("login:"+await tokenHash(login)).run();
       await revokeSession(db,getToken(req));
       const token=await newSession(db,u.id,now);
       return json({ok:true,user:{id:u.id,display_name:u.display_name,role:u.role,must_change_password:u.must_change_password}},200,{"Set-Cookie":cookie(token,ttl)});
