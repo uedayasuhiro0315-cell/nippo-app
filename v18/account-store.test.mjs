@@ -30,3 +30,11 @@ a.acknowledge(recordOp.operation_id,{ok:true,revision:1});
 const siteOp=a.next();assert.equal(siteOp.revision,1);assert.equal(siteOp.payload.name,"C");
 a.acknowledge(siteOp.operation_id,{ok:true,revision:2});
 assert.equal(a.read().pending.length,0);
+
+const {pushPending}=await import("./push-sync.mjs");
+a.save({sites:[{id:"s1",name:"D"}],records:[{...data.records[0],work:"B"}]});
+let sent;
+await assert.rejects(pushPending(a,async op=>{sent=op;throw Error("lost response");}));
+assert.equal(a.read().pending.length,1);
+assert.equal(await pushPending(a,async op=>{assert.deepEqual(op,sent);return {ok:true,revision:3};}),1);
+assert.equal(a.read().pending.length,0);
