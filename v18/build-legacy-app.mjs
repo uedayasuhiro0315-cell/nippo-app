@@ -45,8 +45,26 @@ export function legacyAppAssets() {
  snapshotAfterWrite();historyAfterRestore();renderSelect();renderLists();updateMonth();toast('復元できました')`);
 
  let exporter = replace(read("export-v16.js"), /window\.localStorage/, "localStorage");
+ exporter = replace(exporter, /if\(!Object\.hasOwn\(STAFF_PROFILES,me\)\)throw Error\([^\n]+/,
+  "if(!Object.hasOwn(STAFF_PROFILES,me))return {employee:me,fullName:me,company:'植田防災'};");
+ exporter = replace(exporter, /const employee=selectedStaffProfile\(\)\.employee;\n  const conf=MONTHLY_SHEETS\.find\(s=>s.employee===employee\);/,
+  `const profile=selectedStaffProfile(), employee=profile.employee;
+  const templateEmployee=window.nippoPreview.testAccount?'植田':employee;
+  const conf=MONTHLY_SHEETS.find(s=>s.employee===templateEmployee);`);
+ exporter = replace(exporter, /includes\(employee\)\)throw Error\('選択した社員のタブを確認できません'\)/,
+  "includes(templateEmployee))throw Error('選択した社員のタブを確認できません')");
+ exporter = replace(exporter, /STAFF_PROFILES\[employee\]\.fullName:STAFF_PROFILES\[employee\]\.company/,
+  "profile.fullName:profile.company");
+ exporter = replace(exporter, /async function word\(status,onlySite=null\)/, `let exportingWord=false;
+ async function word(status,onlySite=null){
+  if(exportingWord)return;
+  exportingWord=true;
+  try{await buildWord(status,onlySite);}finally{exportingWord=false;}
+ }
+ async function buildWord(status,onlySite)`);
+ exporter = replace(exporter, /\}\)\(\);\s*window\.exportArchivedWord=\(siteName\)=>word\('archived',siteName\);/,
+  "window.exportArchivedWord=siteId=>word('archived',siteId);\n})();");
  exporter = "(() => {const localStorage=window.nippoPreview.storage;\n" + exporter + "\n})();";
- exporter = replace(exporter, /if\(!Object\.hasOwn\(STAFF_PROFILES,me\)\)throw Error\([^\n]+/, "if(!Object.hasOwn(STAFF_PROFILES,me))return {employee:me,fullName:me,company:'植田防災'};");
 
  let shared = read("shared-spec.js");
  shared = replace(shared, / const guidance=[\s\S]*?(?= let lastTimestamp)/, " box.classList.add('hidden');\n");

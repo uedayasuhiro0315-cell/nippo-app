@@ -124,7 +124,7 @@ async function start() {
     name, (...args) => { guard(); return action(...args); }
    ]));
    Object.defineProperty(window, "nippoPreview", {
-    value:Object.freeze({storage:Object.freeze(guarded), owner:user.id})
+    value:Object.freeze({storage:Object.freeze(guarded), owner:user.id, testAccount:["testadmin","testuser","testuser2"].includes(user.login_id)})
    });
    await loadScript("./legacy-ui.js");
    guard();
