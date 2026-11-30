@@ -1,4 +1,4 @@
-const CACHE="nippo-v18-dev-shell-5";
+const CACHE="nippo-v18-dev-shell-6";
 self.addEventListener("install",event=>{event.waitUntil((async()=>{const cache=await caches.open(CACHE);await cache.add(new Request("/",{cache:"reload",credentials:"omit"}));await self.skipWaiting();})());});
 self.addEventListener("activate",event=>{event.waitUntil((async()=>{for(const key of await caches.keys())if(key.startsWith("nippo-v18-dev-shell-")&&key!==CACHE)await caches.delete(key);await self.clients.claim();})());});
 self.addEventListener("fetch",event=>{const req=event.request,url=new URL(req.url);if(req.method!=="GET"||req.mode!=="navigate"||url.origin!==self.location.origin||url.pathname!=="/")return;event.respondWith((async()=>{try{return await fetch(req);}catch{const cached=await caches.match("/",{cacheName:CACHE});return cached||new Response("オフラインです。通信復旧後に再度起動してください。",{status:503,headers:{"Content-Type":"text/plain; charset=utf-8"}});}})());});
