@@ -1,0 +1,15 @@
+name: Test v18 legacy adapter
+on:
+  push:
+    branches: [dev/v18-cloud-sync]
+    paths: ['v18/legacy-adapter.mjs','v18/legacy-adapter.test.mjs','.github/workflows/test-v18-adapter.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: node v18/legacy-adapter.test.mjs
