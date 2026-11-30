@@ -39,9 +39,10 @@ jobs:
           node --input-type=module <<'JS' > "$dir/worker.mjs"
           import fs from "node:fs";
           const html=fs.readFileSync("v18/login.html","utf8");
+          const sw=fs.readFileSync("v18/sw.js","utf8");
           const worker=fs.readFileSync("v18/worker.mjs","utf8").replace('export default {','const api = {');
           console.log(worker);
-          console.log('export default {async fetch(req,env){if(req.method==="GET"&&new URL(req.url).pathname==="/")return new Response('+JSON.stringify(html)+',{headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY","Referrer-Policy":"no-referrer"}});return api.fetch(req,env);}};');
+          console.log('export default {async fetch(req,env){if(req.method==="GET"&&new URL(req.url).pathname==="/sw.js")return new Response('+JSON.stringify(sw)+',{headers:{"Content-Type":"application/javascript; charset=utf-8","Cache-Control":"no-cache","X-Content-Type-Options":"nosniff"}});if(req.method==="GET"&&new URL(req.url).pathname==="/")return new Response('+JSON.stringify(html)+',{headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY","Referrer-Policy":"no-referrer"}});return api.fetch(req,env);}};');
           JS
           node --check "$dir/worker.mjs"
           jq -nc --arg id "$id" '{main_module:"worker.mjs",compatibility_date:"2026-11-30",bindings:[{type:"d1",name:"DB",id:$id}]}' > "$dir/metadata.json"
