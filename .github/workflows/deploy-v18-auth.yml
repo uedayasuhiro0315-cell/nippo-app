@@ -28,12 +28,15 @@ jobs:
           db=$(curl -fsS -G -H "Authorization: Bearer $CF_TOKEN" --data-urlencode "name=nippo-cloud-db-dev" "$base/d1/database")
           id=$(jq -er 'select(.success == true) | [.result[] | select(.name == "nippo-cloud-db-dev")] | select(length == 1) | .[0].uuid' <<<"$db")
           [[ "$id" =~ ^[a-fA-F0-9-]{36}$ ]]
+          schema=$(curl -fsS -H "Authorization: Bearer $CF_TOKEN" -H "Content-Type: application/json" --data '{"sql":"SELECT name FROM sqlite_master WHERE type=\u0027table\u0027 AND name IN (\u0027v18_app_items\u0027,\u0027v18_app_operations\u0027,\u0027v18_word_pages\u0027)"}' "$base/d1/database/$id/query")
+          jq -e '.success == true and (.result[0].results | length == 3)' <<<"$schema" >/dev/null
+          node --check v18/app-sync-api.mjs
           node --check v18/sw.js
           node --check v18/worker.mjs
           node --check v18/auth-core.mjs
           dir=$(mktemp -d)
           trap 'rm -rf "$dir"' EXIT
-          cp v18/auth-core.mjs v18/sync-api.mjs "$dir/"
+          cp v18/auth-core.mjs v18/sync-api.mjs v18/app-sync-api.mjs "$dir/"
           node --check v18/sync-api.mjs
           # Deploy bounded offline resume test.
           node --input-type=module -e 'import fs from "node:fs"; new Function(fs.readFileSync("v18/login.html","utf8").match(/<script>([\s\S]*)<\/script>/)[1]);'
@@ -47,7 +50,7 @@ jobs:
           JS
           node --check "$dir/worker.mjs"
           jq -nc --arg id "$id" '{main_module:"worker.mjs",compatibility_date:"2026-11-30",bindings:[{type:"d1",name:"DB",id:$id}]}' > "$dir/metadata.json"
-          result=$(curl -fsS -X PUT -H "Authorization: Bearer $CF_TOKEN" -F "metadata=@$dir/metadata.json;type=application/json" -F "worker.mjs=@$dir/worker.mjs;type=application/javascript+module" -F "auth-core.mjs=@$dir/auth-core.mjs;type=application/javascript+module" -F "sync-api.mjs=@$dir/sync-api.mjs;type=application/javascript+module" "$base/workers/scripts/nippo-cloud-api-dev")
+          result=$(curl -fsS -X PUT -H "Authorization: Bearer $CF_TOKEN" -F "metadata=@$dir/metadata.json;type=application/json" -F "worker.mjs=@$dir/worker.mjs;type=application/javascript+module" -F "auth-core.mjs=@$dir/auth-core.mjs;type=application/javascript+module" -F "sync-api.mjs=@$dir/sync-api.mjs;type=application/javascript+module" -F "app-sync-api.mjs=@$dir/app-sync-api.mjs;type=application/javascript+module" "$base/workers/scripts/nippo-cloud-api-dev")
           jq -e '.success == true' <<<"$result" >/dev/null
           result=$(curl -fsS -X POST -H "Authorization: Bearer $CF_TOKEN" -H "Content-Type: application/json" --data '{"enabled":true}' "$base/workers/scripts/nippo-cloud-api-dev/subdomain")
           jq -e '.success == true' <<<"$result" >/dev/null
