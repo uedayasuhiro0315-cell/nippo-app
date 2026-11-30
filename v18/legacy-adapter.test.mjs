@@ -1,0 +1,15 @@
+import assert from "node:assert/strict";
+import {snapshotItems,diffSnapshots} from "./legacy-adapter.mjs";
+const site={id:"site_1",name:"A",memo:"old"},record={id:"r1",siteId:"site_1",work:"A",workers:["植田"]};
+const before={sites:[site],records:[record]};
+assert.equal(snapshotItems(before).size,2);
+assert.deepEqual(diffSnapshots(before,{sites:[{...site}],records:[{...record}]}),[]);
+assert.equal(diffSnapshots(before,{sites:[{...site,memo:"new"}],records:[record]})[0].kind,"site");
+assert.equal(diffSnapshots(before,{sites:[site],records:[{...record,work:"B"}]})[0].kind,"record");
+assert.equal(diffSnapshots(before,{sites:[site],records:[]})[0].deleted,true);
+assert.equal(diffSnapshots({sites:[],records:[]},before).length,2);
+assert.throws(()=>snapshotItems({sites:[],records:[record]}));
+assert.throws(()=>snapshotItems({sites:[site,site],records:[]}));
+assert.throws(()=>snapshotItems({sites:[site],records:[{...record,id:"!"}]}));
+assert.deepEqual(diffSnapshots(before,{sites:[{memo:"old",name:"A",id:"site_1"}],records:[record]}),[]);
+console.log("Legacy adapter tests passed");
