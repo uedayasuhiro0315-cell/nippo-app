@@ -1,0 +1,13 @@
+import assert from "node:assert/strict";
+import {webcrypto} from "node:crypto";
+import {appBridge} from "./app-bridge.mjs";
+if(!globalThis.crypto)globalThis.crypto=webcrypto;
+const m=new Map(),storage={getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,v)};
+const locks={request:async(k,fn)=>fn()};
+const a=appBridge({owner:"a",storage,locks,transport:{}});
+await a.saveData({sites:[{id:"s1",name:"A"}],records:[]});
+await a.saveWordPages({"s1::1":{date:"2026-11-30",ids:[]}});
+await a.saveData({sites:[{id:"s1",name:"B"}],records:[]});
+assert.equal((await a.load()).wordPages["s1::1"].date,"2026-11-30");
+assert.equal((await a.status()).pending,2);
+assert.throws(()=>appBridge({owner:"a",storage,locks:null,transport:{}}));
