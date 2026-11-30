@@ -42,3 +42,5 @@ jobs:
           curl -fsS -H "Authorization: Bearer $CF_TOKEN" -H "Content-Type: application/json" --data-binary "@$dir/query.json" "$base/d1/database/$id/query" > "$dir/result.json"
           jq -e '.success == true and (.result | all(.success == true))' "$dir/result.json" >/dev/null
           echo "Development test account registration completed."
+
+# Run provisioning after test password secrets have been configured.
