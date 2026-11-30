@@ -59,3 +59,5 @@ jobs:
 # Deploy independent report sync test.
 
 # Deploy persistent conflict hold test.
+
+# Deploy lost acknowledgement replay test.
