@@ -5,9 +5,16 @@ if(!globalThis.crypto)globalThis.crypto=webcrypto;
 const m=new Map(),storage={getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,v)};
 const locks={request:async(k,fn)=>fn()};
 const a=appBridge({owner:"a",storage,locks,transport:{}});
+await a.load();
 await a.saveData({sites:[{id:"s1",name:"A"}],records:[]});
 await a.saveWordPages({"s1::1":{date:"2026-11-30",ids:[]}});
 await a.saveData({sites:[{id:"s1",name:"B"}],records:[]});
 assert.equal((await a.load()).wordPages["s1::1"].date,"2026-11-30");
 assert.equal((await a.status()).pending,2);
 assert.throws(()=>appBridge({owner:"a",storage,locks:null,transport:{}}));
+
+const other=appBridge({owner:"a",storage,locks,transport:{}});
+await other.load();
+await a.saveData({sites:[{id:"s1",name:"C"}],records:[]});
+await assert.rejects(other.saveData({sites:[{id:"s1",name:"Stale"}],records:[]}),/stale_view/);
+assert.equal((await other.load()).sites[0].name,"C");
