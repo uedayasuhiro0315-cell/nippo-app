@@ -28,6 +28,7 @@ jobs:
           db=$(curl -fsS -G -H "Authorization: Bearer $CF_TOKEN" --data-urlencode "name=nippo-cloud-db-dev" "$base/d1/database")
           id=$(jq -er 'select(.success == true) | [.result[] | select(.name == "nippo-cloud-db-dev")] | select(length == 1) | .[0].uuid' <<<"$db")
           [[ "$id" =~ ^[a-fA-F0-9-]{36}$ ]]
+          node --check v18/sw.js
           node --check v18/worker.mjs
           node --check v18/auth-core.mjs
           dir=$(mktemp -d)
