@@ -66,3 +66,9 @@ const retry=a.next();assert.equal(retry.revision,5);assert.notEqual(retry.operat
 a.resolveRejected(retry.operation_id,{...remoteConflict,revision:6},"remote");
 assert.equal(a.read().data.sites.find(x=>x.id==="s1").name,"Other PC");
 assert.equal(a.next(),null);
+
+const pageData={...a.read().data,wordPages:{"s1::1":{date:"2026-11-30",ids:["r1"]}}};
+a.save(pageData);const pageOp=a.next();assert.equal(pageOp.kind,"word_page");
+a.acknowledge(pageOp.operation_id,{ok:true,revision:1});
+a.receive([{kind:"word_page",item_id:"s1_1",revision:2,deleted:0,payload:{key:"s1::1",date:"2026-12-01",ids:["r1"]}}]);
+assert.equal(a.read().data.wordPages["s1::1"].date,"2026-12-01");
