@@ -1,0 +1,9 @@
+<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Ver.18 統合テスト</title><body><h1>Ver.18 統合テスト</h1><p>開発専用・本番データは入力しないでください。</p><a href="/">ログイン画面</a><p id="status"></p><fieldset id="panel" disabled><label>作業内容 <input id="work"></label><button id="add">テスト日報を保存</button><button id="sync">同期</button><pre id="data"></pre></fieldset><script type="module">
+import {appBridge} from "/integration/app-bridge.mjs";
+const $=id=>document.getElementById(id);let bridge,user;
+async function run(fn){$("panel").disabled=true;try{await fn();$("status").textContent="完了";}catch(e){$("status").textContent=e.message;}finally{$("panel").disabled=!bridge;}}
+async function render(){const data=await bridge.load();$("data").textContent=JSON.stringify({data,status:await bridge.status()},null,2);}
+await run(async()=>{const r=await fetch("/auth/me",{cache:"no-store"});const j=await r.json();if(!r.ok||!j.user||j.user.must_change_password)throw Error("ログインと初期パスワード変更が必要です");user=j.user;bridge=appBridge({owner:user.id});await render();});
+$("add").onclick=()=>run(async()=>{const d=await bridge.load();const id=crypto.randomUUID();const site={id,name:"統合テスト現場",status:"active"};await bridge.saveData({sites:[...d.sites,site],records:[...d.records,{id:crypto.randomUUID(),siteId:id,site:site.name,work:$("work").value,date:new Date().toISOString().slice(0,10)}]});await render();});
+$("sync").onclick=()=>run(async()=>{await bridge.sync();await render();});
+</script></body></html>
