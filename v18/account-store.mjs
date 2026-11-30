@@ -27,8 +27,8 @@ export function accountStore(storage,owner){
   }
   s.data=clone(data);write(s);return clone(s);
  }
- function next(){const s=read();const op=s.pending[0];if(!op)return null;if(!op.sent){op.sent=true;write(s);}const {sent,...request}=op;return clone(request);}
- function acknowledge(id,result){const s=read(),op=s.pending[0];if(!op||!op.sent||op.operation_id!==id||result?.ok!==true||result.revision!==op.revision+1)throw Error("Invalid acknowledgement");s.base=s.base.filter(x=>x.kind!==op.kind||x.item_id!==op.item_id);s.base.push({kind:op.kind,item_id:op.item_id,revision:result.revision,deleted:op.deleted,payload:op.deleted?{}:op.payload});s.pending.shift();write(s);}
+ function next(){const s=read();const op=s.pending.find((x,i)=>!x.held&&!s.pending.slice(0,i).some(y=>y.kind===x.kind&&y.item_id===x.item_id));if(!op)return null;if(!op.sent){op.sent=true;write(s);}const {sent,held,...request}=op;return clone(request);}
+ function acknowledge(id,result){const s=read(),op=s.pending.find(x=>x.operation_id===id);if(!op||!op.sent||op.operation_id!==id||result?.ok!==true||result.revision!==op.revision+1)throw Error("Invalid acknowledgement");s.base=s.base.filter(x=>x.kind!==op.kind||x.item_id!==op.item_id);s.base.push({kind:op.kind,item_id:op.item_id,revision:result.revision,deleted:op.deleted,payload:op.deleted?{}:op.payload});s.pending=s.pending.filter(x=>x.operation_id!==id);write(s);}
  // Merge a complete paginated remote listing; never infer deletion from absence.
  function receive(items){
   if(!Array.isArray(items))throw Error("Invalid remote listing");
@@ -50,5 +50,22 @@ export function accountStore(storage,owner){
   for(const item of local.values())data[item.kind==="site"?"sites":"records"].push(item.payload);
   snapshotItems(data);s.data=data;write(s);return {conflicts,data:clone(data)};
  }
- return {read,save,next,acknowledge,receive};
+ // Only resolve a confirmed server rejection, never an ambiguous network failure.
+ function resolveRejected(operationId,remote,choice){
+  const s=read(),op=s.pending.find(x=>x.operation_id===operationId);
+  if(!op||!op.sent||!remote||remote.kind!==op.kind||remote.item_id!==op.item_id||!Number.isSafeInteger(remote.revision)||remote.revision<=op.revision||![0,1,true,false].includes(remote.deleted))throw Error("Invalid conflict");
+  const same=x=>x.kind===op.kind&&x.item_id===op.item_id;
+  if(choice==="hold"){op.held=true;write(s);return;}
+  if(!["remote","local"].includes(choice))throw Error("Invalid choice");
+  const deleted=Boolean(remote.deleted);
+  if(!deleted&&remote.payload?.id!==op.item_id)throw Error("Invalid remote payload");
+  const rows=s.data[op.kind==="site"?"sites":"records"],local=rows.find(x=>x.id===op.item_id);
+  if(choice==="local"&&deleted&&local)throw Error("Deleted remote item requires a new ID");
+  s.pending=s.pending.filter(x=>!same(x));
+  s.base=s.base.filter(x=>!same(x));s.base.push({kind:op.kind,item_id:op.item_id,revision:remote.revision,deleted,payload:deleted?{}:clone(remote.payload)});
+  if(choice==="remote"){const i=rows.findIndex(x=>x.id===op.item_id);if(i>=0)rows.splice(i,1);if(!deleted)rows.push(clone(remote.payload));}
+  else if(!deleted){s.pending.push({kind:op.kind,item_id:op.item_id,owner_id:owner,revision:remote.revision,operation_id:crypto.randomUUID(),deleted:!local,...(local?{payload:clone(local)}:{})});}
+  snapshotItems(s.data);write(s);
+ }
+ return {read,save,next,acknowledge,receive,resolveRejected};
 }
