@@ -19,6 +19,14 @@ export function legacyAppAssets() {
  markup = replace(markup, /<strong>社員ごとの設定（このiPhone専用）<\/strong><label for="myEmployee">この端末を使う社員<\/label>/, '<strong>ログイン中の社員</strong><label for="myEmployee">社員名</label>');
  markup = replace(markup, /<select id="myEmployee">/, '<select id="myEmployee" disabled>');
 
+ markup = replace(markup, /<h3>バックアップを復元<\/h3>/, `<h3>旧版JSONから移行</h3>
+ <p>開発環境ではテスト用のデータを使用してください。読み込み結果を確認してから、ログイン中の社員に追加します。</p>
+ <label for="legacyBackupFile">旧版バックアップJSON</label>
+ <input type="file" id="legacyBackupFile" accept=".json,application/json">
+ <div id="legacyBackupSummary" role="status"></div>
+ <button type="button" class="btn alt" id="legacyBackupCommit" disabled>確認したデータを追加する</button><hr>
+ <h3>バックアップを復元</h3>`);
+
  const scoped = source => replace(source.replace(/window\.localStorage/g, "localStorage"), /'use strict';/, "'use strict';const localStorage=window.nippoPreview.storage;");
  ui = scoped(ui);
  ui = replace(ui, /const employeeSelect=\$\('myEmployee'\);for[^\n]+?;\$\('registerNewSite'\)/, `const employeeSelect=$('myEmployee');
@@ -43,6 +51,18 @@ export function legacyAppAssets() {
  localStorage.saveSnapshot(restored.data,restored.meta);
  db=restored.data;DATA_LOAD_ERROR=false;
  snapshotAfterWrite();historyAfterRestore();renderSelect();renderLists();updateMonth();toast('復元できました')`);
+
+ ui = replace(ui, /function migrateSiteIds\(data,oldPageMeta\)\{[\s\S]*?(?=\nfunction migrateStoredIds)/,
+  ui.match(/function migrateSiteIds\(data,oldPageMeta\)\{[\s\S]*?(?=\nfunction migrateStoredIds)/)[0]
+   .replace("data,oldPageMeta","data,oldPageMeta,idForName=newSiteId")
+   .replaceAll("site.id=newSiteId()","site.id=idForName(site.name)")
+   .replaceAll("id:newSiteId(),name:r.site","id:idForName(r.site),name:r.site")
+   .replaceAll("added.id=newSiteId()","added.id=idForName(r.site)"));
+ ui += `\nwindow.nippoPreview.setupMigration({
+  storage:localStorage,employee:myEmployee(),migrateSiteIds,beforeSave:snapshotBeforeWrite,
+  onSaved:data=>{db={sites:data.sites,records:data.records};snapshotAfterWrite();historyAfterRestore();
+   renderSelect();renderLists();updateMonth();renderCalendar();renderPcPanel();}
+ });`;
 
  let exporter = replace(read("export-v16.js"), /window\.localStorage/, "localStorage");
  exporter = replace(exporter, /if\(!Object\.hasOwn\(STAFF_PROFILES,me\)\)throw Error\([^\n]+/,
@@ -75,7 +95,7 @@ export function legacyAppAssets() {
   "export-v16.js": ["text/javascript", exporter],
   "shared-spec.js": ["text/javascript", shared]
  };
- for (const name of ["legacy-app.mjs","legacy-storage.mjs","cloud-transport.mjs","account-store.mjs","legacy-adapter.mjs","word-pages.mjs"]) {
+ for (const name of ["legacy-app.mjs","legacy-storage.mjs","legacy-migration.mjs","legacy-migration-ui.mjs","cloud-transport.mjs","account-store.mjs","legacy-adapter.mjs","word-pages.mjs"]) {
   assets[name] = ["text/javascript", read("v18/"+name)];
  }
  for (const name of ["import-v9.js","rich-work.js"]) assets[name] = ["text/javascript", read(name)];

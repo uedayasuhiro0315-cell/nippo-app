@@ -33,6 +33,8 @@ jobs:
           node --check v18/app-sync-api.mjs
           node --check v18/legacy-app.mjs
           node --check v18/cloud-transport.mjs
+          node --check v18/legacy-migration.mjs
+          node --check v18/legacy-migration-ui.mjs
           node --check v18/sw.js
           node --check v18/worker.mjs
           node --check v18/auth-core.mjs

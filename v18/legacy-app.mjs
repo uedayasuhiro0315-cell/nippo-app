@@ -2,6 +2,8 @@ import {accountStore} from "./account-store.mjs";
 import {cloudTransport,synchronize} from "./cloud-transport.mjs";
 import {legacyStorage} from "./legacy-storage.mjs";
 
+import {setupLegacyMigration} from "./legacy-migration-ui.mjs";
+
 const status = document.getElementById("v18-storage-status");
 const app = document.querySelector("main");
 const navigation = document.querySelector(".appTop");
@@ -124,7 +126,7 @@ async function start() {
     name, (...args) => { guard(); return action(...args); }
    ]));
    Object.defineProperty(window, "nippoPreview", {
-    value:Object.freeze({storage:Object.freeze(guarded), owner:user.id, testAccount:["testadmin","testuser","testuser2"].includes(user.login_id)})
+    value:Object.freeze({storage:Object.freeze(guarded), owner:user.id, setupMigration:setupLegacyMigration, testAccount:["testadmin","testuser","testuser2"].includes(user.login_id)})
    });
    await loadScript("./legacy-ui.js");
    guard();
