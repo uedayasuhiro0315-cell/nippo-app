@@ -1,0 +1,44 @@
+name: Seed v18 test accounts
+on:
+  push:
+    branches: [dev/v18-cloud-sync]
+    paths: [.github/workflows/seed-v18-test.yml]
+  workflow_dispatch:
+permissions: {}
+jobs:
+  seed:
+    if: github.ref == 'refs/heads/dev/v18-cloud-sync'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Register development accounts only
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          ADMIN_PASSWORD: ${{ secrets.V18_TEST_ADMIN_PASSWORD }}
+          USER_PASSWORD: ${{ secrets.V18_TEST_USER_PASSWORD }}
+        run: |
+          set -euo pipefail
+          base="https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT"
+          db=$(curl -fsS -G -H "Authorization: Bearer $CF_TOKEN" --data-urlencode "name=nippo-cloud-db-dev" "$base/d1/database")
+          id=$(jq -er 'select(.success == true) | [.result[] | select(.name == "nippo-cloud-db-dev")] | select(length == 1) | .[0].uuid' <<<"$db")
+          [[ "$id" =~ ^[a-fA-F0-9-]{36}$ ]]
+          umask 077
+          dir=$(mktemp -d)
+          trap 'rm -rf "$dir"' EXIT
+          node <<'JS' > "$dir/query.json"
+          const crypto=require("node:crypto");
+          const now=Date.now();
+          const accounts=[["testadmin","テスト管理者","admin",process.env.ADMIN_PASSWORD],["testuser","テスト社員","employee",process.env.USER_PASSWORD]];
+          if(accounts.some(a=>!a[3]||a[3].length>128))throw Error("Missing or invalid test password secret");
+          const quote=s=>"'"+String(s).replaceAll("'","''")+"'";
+          const sql=accounts.map(([login,name,role,password])=>{
+            const salt=crypto.randomBytes(32);
+            const hash="pbkdf2-sha256$600000$"+salt.toString("hex")+"$"+crypto.pbkdf2Sync(password,salt,600000,32,"sha256").toString("hex");
+            return "INSERT INTO v18_users(id,login_id,display_name,password_hash,role,active,must_change_password,created_at,updated_at) VALUES("+[crypto.randomUUID(),login,name,hash,role,1,1,now,now].map(quote).join(",")+") ON CONFLICT(login_id) DO NOTHING;";
+          }).join("\n");
+          process.stdout.write(JSON.stringify({sql}));
+          JS
+          curl -fsS -H "Authorization: Bearer $CF_TOKEN" -H "Content-Type: application/json" --data-binary "@$dir/query.json" "$base/d1/database/$id/query" > "$dir/result.json"
+          jq -e '.success == true and (.result | all(.success == true))' "$dir/result.json" >/dev/null
+          echo "Development test account registration completed."
