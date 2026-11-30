@@ -27,6 +27,20 @@ export async function sync(req,db,user){
   if(b.owner_id!==undefined&&b.owner_id!==user.id)return reply({error:"forbidden"},403);
   const payload=JSON.stringify(b.deleted?{}:b.payload),now=Date.now();
   let result;
+  if(b.operation_id!==undefined){
+    if(!validId(b.operation_id))return reply({error:"bad_request"},400);
+    const hash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify([b.kind,b.item_id,b.revision,b.deleted,payload]))))).map(x=>x.toString(16).padStart(2,"0")).join("");
+    const prior=await db.prepare("SELECT request_hash,result_json FROM v18_sync_operations WHERE owner_id=? AND operation_id=?").bind(user.id,b.operation_id).first();
+    if(prior)return prior.request_hash===hash?reply(JSON.parse(prior.result_json)):reply({error:"operation_id_reused"},409);
+    if(b.revision===0&&b.deleted)return reply({error:"bad_request"},400);
+    const guard="NOT EXISTS(SELECT 1 FROM v18_sync_operations WHERE owner_id=? AND operation_id=?)";
+    const mutation=b.revision===0?db.prepare("INSERT INTO v18_sync_items(owner_id,kind,item_id,payload,revision,deleted,updated_at) SELECT ?,?,?,?,1,0,? WHERE "+guard+" ON CONFLICT(owner_id,kind,item_id) DO NOTHING").bind(user.id,b.kind,b.item_id,payload,now,user.id,b.operation_id):db.prepare("UPDATE v18_sync_items SET payload=?,revision=revision+1,deleted=?,updated_at=? WHERE owner_id=? AND kind=? AND item_id=? AND revision=? AND deleted=0 AND "+guard).bind(payload,b.deleted?1:0,now,user.id,b.kind,b.item_id,b.revision,user.id,b.operation_id);
+    const saved=JSON.stringify({ok:true,revision:b.revision+1});
+    await db.batch([mutation,db.prepare("INSERT INTO v18_sync_operations(owner_id,operation_id,request_hash,result_json,created_at) SELECT ?,?,?,?,? WHERE changes()=1 ON CONFLICT(owner_id,operation_id) DO NOTHING").bind(user.id,b.operation_id,hash,saved,now)]);
+    const op=await db.prepare("SELECT request_hash,result_json FROM v18_sync_operations WHERE owner_id=? AND operation_id=?").bind(user.id,b.operation_id).first();
+    if(!op)return reply({error:"conflict"},409);
+    return op.request_hash===hash?reply(JSON.parse(op.result_json)):reply({error:"operation_id_reused"},409);
+  }
   if(b.revision===0){
     if(b.deleted)return reply({error:"bad_request"},400);
     result=await db.prepare("INSERT INTO v18_sync_items(owner_id,kind,item_id,payload,revision,deleted,updated_at) VALUES(?,?,?,?,1,0,?) ON CONFLICT(owner_id,kind,item_id) DO NOTHING").bind(user.id,b.kind,b.item_id,payload,now).run();
