@@ -57,3 +57,5 @@ jobs:
 # Deploy conflict resolution test.
 
 # Deploy independent report sync test.
+
+# Deploy persistent conflict hold test.
