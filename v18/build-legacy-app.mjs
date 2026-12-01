@@ -74,6 +74,40 @@ export function legacyAppAssets() {
  if(!employees.includes(myEmployee()))employees.push(myEmployee());
  employeeSelect.replaceChildren(option(myEmployee(),myEmployee()));
  $('registerNewSite')`);
+ ui = replace(ui, /function entrySpecNorm/, `function existingEntrySite(name){
+ const names=OFFICIAL_MASTER.filter(row=>row.name===name);
+ const knownNos=new Set(names.map(row=>row.no));
+ const chosen=entrySpecFields().specNo;
+ const linked=db.sites.filter(site=>site.specNo&&(chosen?site.specNo===chosen:
+  site.name===name||(knownNos.size===1&&knownNos.has(site.specNo))));
+ if(linked.length>1){alert('同じ仕様書の物件が複数あります。既存の物件を選択してください。');return false;}
+ const site=linked[0];
+ if(site&&site.status!=='active'){alert('この仕様書は終了・保管済みの物件に登録されています。必要に応じて既存物件を復元してください。');return false;}
+ return site||null;
+}
+function useExistingEntrySite(site){
+ $('site').value=site.id;entrySpecKey='';entrySpecOriginal='';$('newSite').value='';
+ renderPerson();renderEntrySpecs();
+}
+function entrySpecNorm`);
+ ui = replace(ui, / if\(db\.sites\.some\(s=>s.name===name\)&&!confirm/,
+  ` const existing=existingEntrySite(name);
+ if(existing===false)return;
+ if(existing){useExistingEntrySite(existing);toast('登録済みの物件を選択しました');return;}
+ if(db.sites.some(s=>s.name===name)&&!confirm`);
+ ui = replace(ui, /e\.preventDefault\(\);const siteChoice=\$\('site'\)\.value;/,
+  `e.preventDefault();let siteChoice=$('site').value;
+ if(siteChoice==='__new'){
+  const existing=existingEntrySite($('newSite').value.trim());
+  if(existing===false)return;
+  if(existing)siteChoice=existing.id;
+ }`);
+ ui = replace(ui, /  item=\{id:newSiteId\(\),name,person,status:'active',suppressOverlap:false,\.\.\.entrySpecFields\(\)\};next\.sites\.push\(item\);/,
+  `  const existing=existingEntrySite(name);
+  if(existing===false)return;
+  if(existing){item=next.sites.find(site=>site.id===existing.id);item.person=person;}
+  else{item={id:newSiteId(),name,person,status:'active',suppressOverlap:false,...entrySpecFields()};next.sites.push(item);}
+ `);
  ui = replace(ui, / const oldDb=db;[\s\S]*?\n}\n/, ` snapshotBeforeWrite();
  localStorage.saveSnapshot(out.data,out.meta);
  db=out.data;

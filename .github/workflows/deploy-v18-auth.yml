@@ -50,7 +50,7 @@ jobs:
           trap 'rm -rf "$dir"' EXIT
           cp v18/preview-specs.mjs v18/auth-core.mjs v18/sync-api.mjs v18/app-sync-api.mjs "$dir/"
           node --check v18/sync-api.mjs
-          # Deploy the development preview with explicit conflict resolution.
+          # Deploy the development preview with duplicate specification prevention.
           node --input-type=module -e 'import fs from "node:fs"; new Function(fs.readFileSync("v18/login.html","utf8").match(/<script>([\s\S]*)<\/script>/)[1]);'
           node --input-type=module <<'JS' > "$dir/worker.mjs"
           import fs from "node:fs";
