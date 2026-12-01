@@ -34,6 +34,7 @@ jobs:
           import {snapshotItems} from "./v18/legacy-adapter.mjs";
           import {pageItems} from "./v18/word-pages.mjs";
           import {hashPassword} from "./v18/auth-core.mjs";
+          import {applyStagedImport,verifyImportTarget} from "./v18/production-import.mjs";
           if (!globalThis.crypto) globalThis.crypto=webcrypto;
           assert.match(process.env.CF_ACCOUNT??"",/^[a-fA-F0-9]{32}$/);
           assert.ok(process.env.CF_TOKEN,"Cloudflare D1 credentials missing");
@@ -119,22 +120,28 @@ jobs:
            }
            const bookmark=(await api(dbPath+"/time_travel/bookmark")).bookmark;
            assert.ok(bookmark);
-           async function importAccounts(){
-            let writes=0;
-            for(const {login,data} of accounts){
-             const items=[...snapshotItems(data).values(),...pageItems(data.wordPages).values()];
-             assert.equal(items.length,166);
-             const owner=placement.find(row=>row.login_id===login).id;
-             const sql="INSERT INTO v18_app_items VALUES "+items.map(item=>tuple([
-              owner,item.kind,"preview:"+item.item_id,JSON.stringify(item.payload),1,0,Date.now()
-             ])).join(",")+" ON CONFLICT(owner_id,kind,item_id) DO NOTHING";
-             assert.ok(Buffer.byteLength(sql)<95000);
-             writes+=(await query(sql))[0].meta.changes;
-            }
-            return writes;
+           assert.throws(()=>verifyImportTarget(created,created.uuid),/一致しません/);
+           const stage="v18_import_"+randomUUID().replaceAll("-","");
+           await query("CREATE TABLE "+stage+" (owner_id TEXT,login_id TEXT,display_name TEXT,role TEXT,kind TEXT,item_id TEXT,payload TEXT,updated_at INTEGER,PRIMARY KEY(owner_id,kind,item_id))");
+           for(const {login,data} of accounts){
+            const items=[...snapshotItems(data).values(),...pageItems(data.wordPages).values()];
+            const owner=placement.find(row=>row.login_id===login);
+            const sql="INSERT INTO "+stage+" VALUES "+items.map(item=>tuple([
+             owner.id,owner.login_id,owner.display_name,owner.role,item.kind,"preview:"+item.item_id,JSON.stringify(item.payload),Date.now()
+            ])).join(",");
+            assert.ok(Buffer.byteLength(sql)<95000);
+            await query(sql);
            }
-           assert.equal(await timed("write",importAccounts),830);
-           assert.equal(await timed("retry",importAccounts),0);
+           await query("INSERT INTO "+stage+" VALUES "+tuple(["synthetic-Okada","Okada","岡田","admin","site","preview:baseline",JSON.stringify({...original,name:"競合"}),0]));
+           await assert.rejects(applyStagedImport(value,stage,{apply:true,expectedCount:831}),/一致しません/);
+           assert.equal((await value("SELECT count(*) AS count FROM v18_app_items"))[0].count,1);
+           await query("DELETE FROM "+stage+" WHERE item_id='preview:baseline'");
+           const applied=await timed("write",()=>applyStagedImport(value,stage,{apply:true,expectedCount:830}));
+           assert.equal(applied.matched,830);
+           const afterFirst=(await query("SELECT owner_id,kind,item_id,payload,revision,deleted,updated_at FROM v18_app_items ORDER BY owner_id,kind,item_id"))[0].results;
+           const repeated=await timed("retry",()=>applyStagedImport(value,stage,{apply:true,expectedCount:830}));
+           assert.equal(repeated.matched,830);
+           assert.deepEqual((await query("SELECT owner_id,kind,item_id,payload,revision,deleted,updated_at FROM v18_app_items ORDER BY owner_id,kind,item_id"))[0].results,afterFirst);
            await timed("verify",async()=>{
             for(const {login,data} of accounts){
              const owner=placement.find(row=>row.login_id===login).id;
