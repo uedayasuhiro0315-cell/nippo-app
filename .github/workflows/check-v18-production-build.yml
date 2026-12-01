@@ -54,6 +54,40 @@ jobs:
           assert.equal(passwords.size,5);
           console.log("Five different credentials, matching hashes, inactive accounts, initial change and private files verified");
           JS
+          node v18/prepare-production-roster.mjs "$out/rotation" --rotate-inactive
+          CREDENTIAL_DIR="$out/credentials" ROTATION_DIR="$out/rotation" python3 <<'PY'
+          import hashlib
+          import json
+          import os
+          import re
+          import sqlite3
+          from pathlib import Path
+
+          seed = Path(os.environ["CREDENTIAL_DIR"])
+          rotation = Path(os.environ["ROTATION_DIR"])
+          schema = Path(".github/workflows/init-v18-auth.yml").read_text(encoding="utf8")
+          db = sqlite3.connect(":memory:")
+          db.executescript(re.search(r"cat <<'SQL'\n(.*?)\n\s+SQL", schema, re.S)[1])
+          db.execute(json.loads((seed / "seed.json").read_text())["sql"])
+          sql = json.loads((rotation / "rotate.json").read_text())["sql"]
+          def roster():
+              return db.execute("SELECT id,login_id,display_name,role,active,must_change_password FROM v18_users ORDER BY login_id").fetchall()
+          old = roster()
+          db.execute("UPDATE v18_users SET active=1 WHERE login_id='Okada'")
+          assert db.execute(sql).fetchall() == []
+          db.execute("UPDATE v18_users SET active=0 WHERE login_id='Okada'")
+          assert len(db.execute(sql).fetchall()) == 5
+          assert roster() == old
+          for _, login, *_ in old:
+              credential = json.loads((rotation / (login + ".json")).read_text())
+              old_credential = json.loads((seed / (login + ".json")).read_text())
+              assert credential["password"] != old_credential["password"]
+              row = db.execute("SELECT password_hash FROM v18_users WHERE login_id=?", (login,)).fetchone()
+              _, rounds, salt, expected = row[0].split("$")
+              actual = hashlib.pbkdf2_hmac("sha256", credential["password"].encode(), bytes.fromhex(salt), int(rounds))
+              assert actual.hex() == expected
+          print("Inactive-only final credential rotation verified without changing account IDs or access.")
+          PY
           RELEASE_DIR="$out/release" node --input-type=module <<'JS'
           import assert from "node:assert/strict";
           import {readFileSync} from "node:fs";
