@@ -46,15 +46,13 @@ export function legacyAppAssets() {
   .replace("過去のWord日報を初回取り込み（Ver.16）","過去のWord日報を取り込む");
  markup = replace(markup, /<link[^>]*href="manifest\.webmanifest"[^>]*>/, "");
  markup = replace(markup, /日報は端末内保存 · 仕様書情報のみクラウド共有/, "開発用日報 · 端末保存");
- markup = replace(markup, /<strong>社員ごとの設定（このiPhone専用）<\/strong><label for="myEmployee">この端末を使う社員<\/label>/, '<strong>ログイン中の社員</strong><label for="myEmployee">社員名</label>');
- markup = replace(markup, /<select id="myEmployee">/, '<select id="myEmployee" disabled>');
-
- markup = replace(markup, /<h3>バックアップを復元<\/h3>/, `<h3>旧版バックアップから移行</h3>
+ markup = replace(markup, /<h3>社員ごとの設定<\/h3><div class="note">[^]*?<\/div><hr>/, "");
+ markup = replace(markup, /<h3>バックアップを復元<\/h3>/, `<details class="note"><summary>旧版バックアップから移行</summary>
  <p>開発環境ではテスト用のデータを使用してください。読み込み結果を確認してから、ログイン中の社員に追加します。</p>
  <label for="legacyBackupFile">旧版で保存したバックアップ</label>
  <input type="file" id="legacyBackupFile" accept=".json,application/json">
  <div id="legacyBackupSummary" role="status"></div>
- <button type="button" class="btn alt" id="legacyBackupCommit" disabled>確認したデータを追加する</button><hr>
+ <button type="button" class="btn alt" id="legacyBackupCommit" disabled>確認したデータを追加する</button></details>
  <h3>バックアップを復元</h3>`);
 
  markup = replace(markup, /<h2>出力<\/h2>/, `<h2>出力</h2>
@@ -100,13 +98,25 @@ export function legacyAppAssets() {
   .replace(/<p class="muted">新しいPDFを読み込んで[^<]*<\/p>/,
    '<p class="muted">PDFから番号と物件名を確認し、共有仕様書に追加できます。</p>')
   .replace(/<p class="muted">仕様書を1件ずつ削除できます。[^<]*<\/p>/,"");
- markup=replace(markup, /<div id="v18-spec-settings"><\/div>/,specPanel);
+ const settings=markup.match(/<section id="settings"[^>]*>[\s\S]*?<\/section>/)?.[0];
+ if(!settings)throw Error("Legacy settings panel missing");
+ const adminUsers=settings.match(/<details id="adminUsers"[^>]*>[\s\S]*?<\/details>/)?.[0];
+ const csv=settings.match(/<details id="v18-admin-csv"[^>]*>[\s\S]*?<\/details><hr>/)?.[0];
+ if(!adminUsers||!csv)throw Error("Admin settings panels missing");
+ let sortedSettings=settings.replace('<div id="v18-spec-settings"></div>',"").replace(adminUsers,"").replace(csv,"");
+ sortedSettings=replace(sortedSettings, /<\/div><\/section>$/,specPanel+adminUsers+csv.slice(0,-4)+'</div></section>');
+ const restoreBody=sortedSettings.match(/<h3>バックアップを復元<\/h3>([\s\S]*?)<hr><h3>内部自動バックアップ/)?.[1];
+ if(!restoreBody)throw Error("Legacy restore panel missing");
+ sortedSettings=replace(sortedSettings, /<h3>バックアップを復元<\/h3>[\s\S]*?<hr>(?=<h3>内部自動バックアップ)/,
+  '<details class="note"><summary>バックアップを復元</summary>'+restoreBody+'</details>');
+ const historyIntro=sortedSettings.match(/<h3>内部自動バックアップ（直近5世代）<\/h3>(<p[^>]*>[^<]*<\/p>)/)?.[1];
+ sortedSettings=replace(sortedSettings, /<h3>内部自動バックアップ（直近5世代）<\/h3>(<p[^>]*>[^<]*<\/p>)<details id="internalHistoryDisclosure" class="historyDisclosure"><summary>直近5世代の履歴を見る<\/summary>/,
+  '<details id="internalHistoryDisclosure" class="historyDisclosure note"><summary>内部自動バックアップ（直近5世代）</summary>'+historyIntro);
+ markup=markup.replace(settings,sortedSettings);
  const scoped = source => replace(source.replace(/window\.localStorage/g, "localStorage"), /'use strict';/, "'use strict';const localStorage=window.nippoPreview.storage;");
  ui = scoped(ui);
  ui = replace(ui, /const employeeSelect=\$\('myEmployee'\);for[^\n]+?;\$\('registerNewSite'\)\.addEventListener\('click',\(\)=>\{[\s\S]*?\n\}\);/,
-  `const employeeSelect=$('myEmployee');
- if(!employees.includes(myEmployee()))employees.push(myEmployee());
- employeeSelect.replaceChildren(option(myEmployee(),myEmployee()));`);
+  `if(!employees.includes(myEmployee()))employees.push(myEmployee());`);
  ui = replace(ui, /\$\('registerNewSite'\)\.classList\.toggle\('hidden',v!=='__new'\);/, "");
  ui = replace(ui, /\$\('importPast'\)\.onclick=[\s\S]*?(?=function showTab)/, "");
  ui = ui.replaceAll("JSONバックアップ","バックアップ");
@@ -220,6 +230,8 @@ function entrySpecNorm`);
  })();`;
 
  let shared = read("shared-spec.js");
+ shared = replace(shared, / const employee=document.getElementById\('myEmployee'\);\n/, "");
+ shared = replace(shared, /if\(!employee\|\|!box\|\|!active\)/, "if(!box||!active)");
  shared = replace(shared, / let busy=false;/, ` const devAPI="/preview-specifications";
  let busy=false;
  async function devRequest(method="GET",payload){
