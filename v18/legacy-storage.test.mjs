@@ -27,3 +27,71 @@ const nextPages={"s1::1":{date:"2026-12-01",ids:["r1"]}};
 a.saveSnapshot(data,nextPages);
 assert.deepEqual(JSON.parse(a.getItem(pages)),nextPages);
 console.log("Legacy storage tests passed");
+
+const {normalizeBackup,planMigration}=await import("./legacy-migration.mjs");
+const {synchronize}=await import("./cloud-transport.mjs");
+const {offlineKey,readOfflineAccess,rememberOfflineAccess,forgetOfflineAccess}=await import("./offline-access.mjs");
+
+const report={id:"r12",siteId:"archive",site:"試験物件",date:"2026-12-20",
+ start:1200,end:1800,breakMin:null,workers:["植田"],work:"試験記録"};
+const fixture={version:7,employeeProfile:"植田",
+ sites:[{id:"archive",name:report.site,status:"archived",memo:"試験メモ",specNo:"ZZ12345678"}],
+ records:[report],wordPageHeaders:{"archive::1":{date:"令和 8年 12月21日",ids:[report.id]}}};
+const normalize=(backup,employee)=>normalizeBackup(backup,employee,(data,meta)=>({data,meta}));
+await assert.rejects(normalize(fixture,"岡田"),/一致/);
+const incoming=await normalize(fixture,"植田");
+const device=()=>{
+ const memory=new Map();
+ return {getItem:key=>memory.get(key)??null,setItem:(key,value)=>memory.set(key,value),
+  removeItem:key=>memory.delete(key)};
+};
+const firstDevice=device(), secondDevice=device();
+firstDevice.setItem(main,"旧版データ");
+const phone=legacyStorage({storage:firstDevice,owner:"employee",employee:"植田"});
+const empty={...JSON.parse(phone.getItem(main)),wordPages:JSON.parse(phone.getItem(pages))};
+const migration=planMigration(empty,incoming);
+assert.deepEqual(Object.values(migration.added).map(rows=>rows.length),[1,1,1]);
+phone.saveSnapshot(migration.data,migration.data.wordPages);
+
+const remote=new Map(), acknowledgements=new Map();
+const transport={
+ async verify(owner){assert.equal(owner,"employee");},
+ async send(operation){
+  if(acknowledgements.has(operation.operation_id))return acknowledgements.get(operation.operation_id);
+  const key=operation.kind+":"+operation.item_id;
+  const revision=(remote.get(key)?.revision??0)+1;
+  assert.equal(operation.revision,revision-1);
+  remote.set(key,{...operation,revision});
+  const response={ok:true,revision};
+  acknowledgements.set(operation.operation_id,response);
+  return response;
+ },
+ async list(){return [...remote.values()];}
+};
+const phoneStore=accountStore(firstDevice,"employee");
+await assert.rejects(synchronize(phoneStore,{...transport,async send(operation){
+ await transport.send(operation);
+ throw Error("通信断");
+}},{receive:false}),/通信断/);
+assert.equal(phone.pendingCount(),3);
+await synchronize(phoneStore,transport,{receive:false});
+assert.equal(phone.pendingCount(),0);
+assert.equal(remote.size,3);
+assert.equal(acknowledgements.size,3);
+const tabletStore=accountStore(secondDevice,"employee");
+await synchronize(tabletStore,transport);
+assert.deepEqual(tabletStore.read().data,incoming);
+assert.deepEqual(Object.values(planMigration(tabletStore.read().data,incoming).added).map(rows=>rows.length),[0,0,0]);
+assert.equal(planMigration(tabletStore.read().data,{...incoming,records:[{...report,end:1799}]}).conflicts.length,1);
+assert.equal(firstDevice.getItem(main),"旧版データ");
+assert.deepEqual(accountStore(secondDevice,"different-employee").read().data.records,[]);
+
+const leaseUser={id:"employee",display_name:"植田",role:"employee",login_id:"fixture"};
+rememberOfflineAccess(secondDevice,leaseUser,1000);
+assert.deepEqual(readOfflineAccess(secondDevice,1001),leaseUser);
+assert.equal(readOfflineAccess(secondDevice,999),null);
+assert.equal(readOfflineAccess(secondDevice,1000+24*60*60*1000),null);
+forgetOfflineAccess(secondDevice);
+assert.equal(secondDevice.getItem(offlineKey),null);
+assert.deepEqual(tabletStore.read().data,incoming);
+console.log("Combined migration, report and Word metadata sync, replay, isolation and offline-session regression passed");
