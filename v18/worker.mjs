@@ -1,3 +1,4 @@
+import {previewSpecs} from "./preview-specs.mjs";
 import {appSync} from "./app-sync-api.mjs";
 import {sync} from "./sync-api.mjs";
 import {randomToken,tokenHash,hashPassword,verifyPassword,readSession,revokeSession} from "./auth-core.mjs";
@@ -8,11 +9,11 @@ const cookie=(token,age)=>"__Host-nippo_session="+token+"; Path=/; Secure; HttpO
 const getToken=req=>req.headers.get("Cookie")?.match(/(?:^|;\s*)__Host-nippo_session=([a-f0-9]{64})(?:;|$)/)?.[1];
 const dummy="pbkdf2-sha256$100000$"+"0".repeat(64)+"$"+"0".repeat(64);
 const ttl=30*24*60*60;
-async function body(req){
+async function body(req,limit=4096){
   if(!req.headers.get("Content-Type")?.startsWith("application/json")) throw new Error("bad_request");
   const reader=req.body?.getReader(); if(!reader) throw new Error("bad_request");
   const chunks=[];let length=0;
-  while(true){const {done,value}=await reader.read();if(done)break;length+=value.length;if(length>4096){await reader.cancel();throw new Error("bad_request");}chunks.push(value);}
+  while(true){const {done,value}=await reader.read();if(done)break;length+=value.length;if(length>limit){await reader.cancel();throw new Error("bad_request");}chunks.push(value);}
   const bytes=new Uint8Array(length);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.length;}
   return JSON.parse(new TextDecoder().decode(bytes));
 }
@@ -46,6 +47,10 @@ export default {async fetch(req,env){
       return json({ok:true,user:{id:u.id,display_name:u.display_name,role:u.role,must_change_password:u.must_change_password}},200,{"Set-Cookie":cookie(token,ttl)});
     }
     const token=getToken(req);
+    if(path==="/preview-specifications"){
+      if(req.method!=="GET"&&req.headers.get("Origin")!==url.origin)return json({error:"forbidden"},403);
+      return await previewSpecs(req,db,await readSession(db,token,now),{json,body,now});
+    }
     if(path==="/admin/set-active"&&req.method==="POST"){const actor=await readSession(db,token,now);if(!actor)return json({error:"unauthorized"},401);if(actor.role!=="admin"||actor.must_change_password)return json({error:"forbidden"},403);const b=await body(req);if(typeof b?.id!=="string"||typeof b.active!=="boolean")return json({error:"bad_request"},400);const target=await db.prepare("SELECT id FROM v18_users WHERE id=? AND role='employee'").bind(b.id).first();if(!target)return json({error:"not_found"},404);await db.batch([db.prepare("UPDATE v18_users SET active=?,updated_at=? WHERE id=? AND role='employee'").bind(b.active?1:0,now,target.id),db.prepare("DELETE FROM v18_sessions WHERE user_id=?").bind(target.id),db.prepare("INSERT INTO v18_auth_audit(id,actor_id,target_id,action,created_at) VALUES(?,?,?,?,?)").bind(crypto.randomUUID(),actor.id,target.id,b.active?"account_enabled":"account_disabled",now)]);return json({ok:true});}
     if(path==="/admin/reset-password"&&req.method==="POST"){const actor=await readSession(db,token,now);if(!actor)return json({error:"unauthorized"},401);if(actor.role!=="admin"||actor.must_change_password)return json({error:"forbidden"},403);const b=await body(req);if(typeof b?.id!=="string"||!validPassword(b.password))return json({error:"bad_request"},400);const target=await db.prepare("SELECT id FROM v18_users WHERE id=? AND role='employee'").bind(b.id).first();if(!target)return json({error:"not_found"},404);const hash=await hashPassword(b.password);await db.batch([db.prepare("UPDATE v18_users SET password_hash=?,must_change_password=1,updated_at=? WHERE id=? AND role='employee'").bind(hash,now,target.id),db.prepare("DELETE FROM v18_sessions WHERE user_id=?").bind(target.id),db.prepare("INSERT INTO v18_auth_audit(id,actor_id,target_id,action,created_at) VALUES(?,?,?,?,?)").bind(crypto.randomUUID(),actor.id,target.id,"password_reset",now)]);return json({ok:true});}
     if(path==="/admin/users"&&req.method==="POST"){const actor=await readSession(db,token,now);if(!actor)return json({error:"unauthorized"},401);if(actor.role!=="admin"||actor.must_change_password)return json({error:"forbidden"},403);const b=await body(req);if(typeof b?.login_id!=="string"||!/^[a-zA-Z0-9_-]{1,64}$/.test(b.login_id)||typeof b.display_name!=="string"||!b.display_name.trim()||b.display_name.trim().length>80||!validPassword(b.password))return json({error:"bad_request"},400);const id=crypto.randomUUID(),hash=await hashPassword(b.password);const result=await db.prepare("INSERT INTO v18_users(id,login_id,display_name,password_hash,role,active,must_change_password,created_at,updated_at) VALUES(?,?,?,?,'employee',1,1,?,?) ON CONFLICT(login_id) DO NOTHING").bind(id,b.login_id.toLowerCase(),b.display_name.trim(),hash,now,now).run();if(result.meta.changes!==1)return json({error:"duplicate_login"},409);return json({ok:true,id},201);}

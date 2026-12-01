@@ -1,0 +1,46 @@
+// Shared development catalog. Authentication and Origin checks run in the Worker.
+const schema = "nippo-shared-official-master-v1";
+function validate(row) {
+ const {no,name,person=""} = row??{};
+ if (typeof no!=="string"||!/^[A-Z]{2}\d{8,12}$/.test(no)||
+     typeof name!=="string"||!name||name!==name.trim()||name.length>300||
+     typeof person!=="string"||person.length>80) throw Error("bad_request");
+ return [no,name,person];
+}
+
+export async function previewSpecs(request,db,user,{json,body,now}) {
+ if (!user) return json({error:"unauthorized"},401);
+ if (user.must_change_password) return json({error:"password_change_required"},403);
+ if (request.method==="GET") {
+  const {results} = await db.prepare(
+   "SELECT no,name,person,deleted,updated_at FROM v18_preview_specs ORDER BY no,name"
+  ).all();
+  const items=[],deleted=[];
+  let updatedAt=0;
+  for (const row of results) {
+   (row.deleted?deleted:items).push({no:row.no,name:row.name,person:row.person});
+   updatedAt=Math.max(updatedAt,row.updated_at);
+  }
+  return json({schema,items,deleted,updatedAt:updatedAt?new Date(updatedAt).toISOString():null});
+ }
+ if (user.role!=="admin") return json({error:"forbidden"},403);
+ if (request.method==="POST") {
+  const {items} = await body(request,65536);
+  if (!Array.isArray(items)||items.length<1||items.length>50) throw Error("bad_request");
+  const rows = items.map(validate);
+  if (new Set(rows.map(([no,name])=>JSON.stringify([no,name]))).size!==rows.length) throw Error("bad_request");
+  const results = await db.batch(rows.map(row=>db.prepare(
+   "INSERT INTO v18_preview_specs(no,name,person,deleted,updated_at) VALUES(?,?,?,0,?) ON CONFLICT(no,name) DO NOTHING"
+  ).bind(...row,now)));
+  const added=results.reduce((sum,result)=>sum+result.meta.changes,0);
+  return json({ok:true,added,skipped:rows.length-added});
+ }
+ if (request.method==="DELETE") {
+  const [no,name] = validate(await body(request));
+  const result = await db.prepare(
+   "UPDATE v18_preview_specs SET deleted=1,updated_at=? WHERE no=? AND name=? AND deleted=0"
+  ).bind(now,no,name).run();
+  return json({ok:true,deleted:result.meta.changes===1});
+ }
+ return json({error:"method_not_allowed"},405);
+}

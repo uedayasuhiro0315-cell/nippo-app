@@ -79,6 +79,15 @@ export function legacyAppAssets() {
    renderSelect();renderLists();updateMonth();renderCalendar();renderPcPanel();}
  });`;
 
+ ui = replace(ui, /for\(const item of found\)\{const card=el\('div',undefined,'item'\);card\.append\(el\('strong',item.name\),el\('div','仕様書No.：'\+item.no,'muted'\)\);[\s\S]*?card\.append\(del\);panel\.append\(card\)/,
+  "for(const item of found){const card=el('div',undefined,'item');card.append(el('strong',item.name),el('div','仕様書No.：'+item.no,'muted'));panel.append(card)");
+ ui = replace(ui, /const save=button\('チェックした内容を登録',\(\)=>/, "const save=button('チェックした内容を登録',async()=>");
+ ui = replace(ui, /const next=\[\.\.\.map\.values\(\)\];const removed=new Set\(REMOVED_MASTER\);for\(const r of selected\)removed\.delete\(masterKey\(r.no,r.name\)\);if\(!saveOfficialMaster\(next,removed\)\)return;/,
+  `try{
+   const result=await window.nippoPreviewAddSpecs(selected.filter(r=>!OFFICIAL_MASTER.some(x=>masterKey(x.no,x.name)===masterKey(r.no,r.name))));
+   adds=result.added;
+  }catch(error){alert(error.message);return;}`);
+
  let exporter = replace(read("export-v16.js"), /window\.localStorage/, "localStorage");
  exporter = replace(exporter, /if\(!Object\.hasOwn\(STAFF_PROFILES,me\)\)throw Error\([^\n]+/,
   "if(!Object.hasOwn(STAFF_PROFILES,me))return {employee:me,fullName:me,company:'植田防災'};");
@@ -127,8 +136,81 @@ export function legacyAppAssets() {
  })();`;
 
  let shared = read("shared-spec.js");
- shared = replace(shared, / const guidance=[\s\S]*?(?= let lastTimestamp)/, " box.classList.add('hidden');\n");
- shared = replace(shared, /   renderCloud\(cleaned\);\n/, "");
+ shared = replace(shared, / let busy=false;/, ` const devAPI="/preview-specifications";
+ let busy=false;
+ async function devRequest(method="GET",payload){
+  const response=await window.nippoPreview.specFetch(devAPI,{method,
+   ...(payload?{headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)}:{})});
+  if(!response.ok)throw Error("開発用仕様書の処理に失敗しました（"+response.status+"）。");
+  return response.json();
+ }`);
+ shared = shared.replaceAll("employee.value==='岡田'","window.nippoPreview.isAdmin")
+  .replaceAll("employee.value!=='岡田'","!window.nippoPreview.isAdmin");
+ shared = replace(shared, / const guidance=[^]*? let busy=false;/,
+  ` const guidance=document.createElement('p');
+ guidance.textContent='開発環境です。登録にはテスト用の仕様書番号と物件名を使ってください。';
+ const exportBtn=document.createElement('button');
+ exportBtn.type='button';exportBtn.className='btn alt';exportBtn.textContent='テスト用仕様書を追加';
+ const cloud=document.createElement('details');
+ const heading=document.createElement('summary');heading.textContent='開発用に登録した仕様書（管理者専用）';
+ const cloudList=document.createElement('div');cloud.append(heading,cloudList);
+ box.prepend(guidance,exportBtn,cloud);
+ const devAPI="/preview-specifications";
+ let busy=false;`);
+ shared = replace(shared, /    const token=prompt\('管理者用の秘密キーを入力してください'\);if\(!token\)return;\n/, "");
+ shared = replace(shared, /     const response=await fetch\(API,\{method:'DELETE'[^]*?     alert\('クラウドから削除しました。'\);await syncMaster\(\);/,
+  `     const result=await devRequest("DELETE",{no:item.no,name:item.name});
+     alert(result.deleted?'開発用の共有一覧から削除しました。':'すでに削除されています。');
+     await syncMaster();`);
+ shared = replace(shared, / exportBtn.onclick=async\(\)=>\{[^]*?(?= let lastTimestamp)/,
+  ` async function addSpecs(items){
+  if(!window.nippoPreview.isAdmin||busy)throw Error("現在は登録できません。");
+  busy=true;syncAccess();
+  try{
+   const result=await devRequest("POST",{items:items.map(({no,name,person})=>({no,name,person:person||""}))});
+   await syncMaster();
+   return result;
+  }finally{busy=false;syncAccess();}
+ }
+ window.nippoPreviewAddSpecs=addSpecs;
+ exportBtn.onclick=async()=>{
+  const rawNo=prompt("テスト用仕様書の番号（例 ZZ12345678）");
+  if(!rawNo)return;
+  const no=rawNo.replace(/\\s/g,"").toUpperCase();
+  if(!/^[A-Z]{2}\\d{8,12}$/.test(no)){alert("仕様書番号を確認してください。");return;}
+  const name=prompt("テスト用の物件名")?.trim();
+  if(!name)return;
+  if(OFFICIAL_MASTER.some(item=>masterKey(item.no,item.name)===masterKey(no,name))){
+   alert("同じ番号・名称の仕様書が登録済みです。");return;
+  }
+  try{const result=await addSpecs([{no,name}]);alert(result.added?"開発用の共有一覧に追加しました。":"この番号・名称は追加済みか、削除済みです。");}
+  catch(error){alert(error.message);}
+ };
+`);
+ shared = replace(shared, /   const response=await fetch\(API,\{cache:'no-store'\}\);[^]*?(?=   const beforeKeys)/,
+  `   const development=await devRequest();
+   let cleaned=[],deleted=[],baselineAvailable=true;
+   try{
+    const response=await fetch(API,{cache:'no-store',signal:AbortSignal.timeout(8000)});
+    if(!response.ok)throw Error("HTTP "+response.status);
+    const raw=await response.text();
+    if(raw.length>1500000)throw Error("共有ファイルが大きすぎます。");
+    const payload=JSON.parse(raw);
+    if(payload?.schema!=='nippo-shared-official-master-v1'||!Array.isArray(payload.items)||!Array.isArray(payload.deleted))
+     throw Error("共有データの形式が違います。");
+    const activeRows=masterNormalize(payload.items),deletedRows=masterNormalize(payload.deleted);
+    const removedKeys=new Set(deletedRows.map(x=>masterKey(x.no,x.name)));
+    if(activeRows.length!==payload.items.length||deletedRows.length!==payload.deleted.length||
+       activeRows.some(x=>removedKeys.has(masterKey(x.no,x.name))))throw Error("共有データが不正です。");
+    cleaned=activeRows;deleted=deletedRows;
+   }catch{baselineAvailable=false;}
+   const keys=new Set([...deleted,...development.deleted].map(x=>masterKey(x.no,x.name)));
+`);
+ shared = replace(shared,/lastTimestamp=String\(payload.updatedAt\|\|''\);/,"lastTimestamp=String(development.updatedAt||'');");
+ shared = replace(shared, /\.\.\.OFFICIAL_MASTER,\.\.\.cleaned\]/, "...OFFICIAL_MASTER,...cleaned,...development.items]");
+ shared = replace(shared, /renderCloud\(cleaned\)/, "renderCloud(development.items)");
+ shared = replace(shared, /message.textContent='共有 '\+cleaned.length/,
+  "message.textContent=(baselineAvailable?'既存共有 '+cleaned.length+'件':'既存共有は端末内のデータを使用')+'、開発用 '+development.items.length");
  const assets = {
   "": ["text/html", markup + '<script defer src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js" integrity="sha384-+mbV2IY1Zk/X1p/nWllGySJSUN8uMs+gUAN10Or95UBH0fpj6GfKgPmgC5EXieXG" crossorigin="anonymous"></script><script type="module" src="./legacy-app.mjs"></script></body></html>'],
   "legacy-ui.js": ["text/javascript", ui],

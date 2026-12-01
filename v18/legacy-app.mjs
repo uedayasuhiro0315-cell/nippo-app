@@ -130,7 +130,7 @@ async function start() {
     name, (...args) => { guard(); return action(...args); }
    ]));
    Object.defineProperty(window, "nippoPreview", {
-    value:Object.freeze({storage:Object.freeze(guarded), owner:user.id, setupMigration:setupLegacyMigration, testAccount:["testadmin","testuser","testuser2"].includes(user.login_id)})
+    value:Object.freeze({storage:Object.freeze(guarded), owner:user.id, isAdmin:user.role==="admin", specFetch:fetcher, setupMigration:setupLegacyMigration, testAccount:["testadmin","testuser","testuser2"].includes(user.login_id)})
    });
    await loadScript("./legacy-ui.js");
    guard();
