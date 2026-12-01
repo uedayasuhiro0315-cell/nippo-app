@@ -1,0 +1,169 @@
+name: Rehearse bulk cutover on isolated Cloudflare D1
+on:
+  push:
+    branches: [dev/v18-cloud-sync]
+    paths: [.github/workflows/rehearse-v18-cloud-cutover.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  rehearse:
+    if: github.ref == 'refs/heads/dev/v18-cloud-sync'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Import and restore synthetic employee backups on a temporary D1 database
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'JS'
+          import assert from "node:assert/strict";
+          import {createHash,randomUUID,webcrypto} from "node:crypto";
+          import {readFileSync} from "node:fs";
+          import {mkdtemp,rm,writeFile} from "node:fs/promises";
+          import {tmpdir} from "node:os";
+          import {join} from "node:path";
+          import {productionRoster} from "./v18/production-roster.mjs";
+          import {prepareMigration} from "./v18/rehearse-production-migration.mjs";
+          import {snapshotItems} from "./v18/legacy-adapter.mjs";
+          import {pageItems} from "./v18/word-pages.mjs";
+          import {hashPassword} from "./v18/auth-core.mjs";
+          if (!globalThis.crypto) globalThis.crypto=webcrypto;
+          assert.match(process.env.CF_ACCOUNT??"",/^[a-fA-F0-9]{32}$/);
+          assert.ok(process.env.CF_TOKEN,"Cloudflare D1 credentials missing");
+          assert.match(process.env.GITHUB_RUN_ID,/^\d+$/);
+          assert.match(process.env.GITHUB_RUN_ATTEMPT,/^\d+$/);
+          const name="nippo-cutover-rehearsal-"+process.env.GITHUB_RUN_ID+"-"+process.env.GITHUB_RUN_ATTEMPT;
+          const root="https://api.cloudflare.com/client/v4/accounts/"+process.env.CF_ACCOUNT+"/d1/database";
+          const headers={Authorization:"Bearer "+process.env.CF_TOKEN,"Content-Type":"application/json"};
+          async function api(path="",method="GET",body){
+           const response=await fetch(root+path,{method,headers,
+            ...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(45000)});
+           const result=await response.json();
+           if(!response.ok||!result.success){
+            const codes=(result.errors??[]).map(error=>error.code).join(",");
+            throw Error(method+" D1 API failed: HTTP "+response.status+" codes "+codes);
+           }
+           return result.result;
+          }
+          let dbPath;
+          async function query(sql){
+           assert.ok(dbPath);
+           const result=await api(dbPath+"/query","POST",{sql});
+           assert.ok(Array.isArray(result)&&result.length&&result.every(row=>row.success),"D1 query failed");
+           return result;
+          }
+          const value=async sql=>(await query(sql))[0].results;
+          async function verifyTarget(){
+           const target=await api(dbPath);
+           assert.equal(target.name,name);
+           assert.equal(target.uuid,dbPath.slice(1));
+          }
+          const schema=file=>readFileSync(".github/workflows/"+file,"utf8").match(/cat <<'SQL'\n([\s\S]*?)\n\s+SQL/)[1];
+          const literal=x=>"'"+String(x).replaceAll("'","''")+"'";
+          const tuple=values=>"("+values.map(literal).join(",")+")";
+          const digest=s=>createHash("sha256").update(s).digest("hex");
+          const dir=await mkdtemp(join(tmpdir(),"nippo-d1-rehearsal-"));
+          const elapsed={};
+          async function timed(key,fn){
+           const start=Date.now();
+           const result=await fn();
+           elapsed[key]=Date.now()-start;
+           return result;
+          }
+          try{
+           const manifest={};
+           for(const {login,employee} of productionRoster){
+            const site=login+" 架空現場";
+            const records=Array.from({length:150},(_,i)=>({
+             id:"r"+i,site,date:"2026-11-"+String(i%30+1).padStart(2,"0"),
+             work:"架空日報 "+login+" "+i,start:1200,end:1800,breakMin:i%2?60:null,workers:[employee]
+            }));
+            const wordPageHeaders=Object.fromEntries(Array.from({length:15},(_,i)=>[site+"::"+(i+1),{
+             date:"令和 8年 12月21日",ids:records.slice(i*10,(i+1)*10).map(record=>record.id)
+            }]));
+            const file=login+".json";
+            await writeFile(join(dir,file),JSON.stringify({employeeProfile:employee,
+             sites:[{name:site,status:"active",memo:"架空メモ"}],records,wordPageHeaders}));
+            manifest[login]=[file];
+           }
+           manifest.Ueda.push("Ueda.json");
+           const path=join(dir,"manifest.json");
+           await writeFile(path,JSON.stringify(manifest));
+           const accounts=await timed("preview",()=>prepareMigration(path));
+           assert.equal(accounts.length,5);
+           const created=await timed("create",()=>api("","POST",{name}));
+           assert.equal(created.name,name);
+           assert.match(created.uuid,/^[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}$/);
+           dbPath="/"+created.uuid;
+           await verifyTarget();
+           await query(schema("init-v18-auth.yml"));
+           await query(schema("init-v18-app.yml"));
+           const password=await hashPassword(randomUUID());
+           await query("INSERT INTO v18_users VALUES "+productionRoster.map(({login,employee,role})=>
+            tuple(["synthetic-"+login,login,employee,password,role,0,1,0,0])).join(","));
+           const original={id:"baseline",name:"移行前の架空現場"};
+           await query("INSERT INTO v18_app_items VALUES "+tuple(["synthetic-Okada","site","preview:baseline",JSON.stringify(original),1,0,0]));
+           const placement=await value("SELECT id,login_id,display_name,role,active,must_change_password FROM v18_users ORDER BY login_id");
+           for(const account of accounts){
+            const target=placement.find(row=>row.login_id===account.login);
+            assert.equal(target?.display_name,account.employee);
+            assert.equal(target?.active,0);
+            assert.equal(target?.must_change_password,1);
+           }
+           const bookmark=(await api(dbPath+"/time_travel/bookmark")).bookmark;
+           assert.ok(bookmark);
+           async function importAccounts(){
+            let writes=0;
+            for(const {login,data} of accounts){
+             const items=[...snapshotItems(data).values(),...pageItems(data.wordPages).values()];
+             assert.equal(items.length,166);
+             const owner=placement.find(row=>row.login_id===login).id;
+             const sql="INSERT INTO v18_app_items VALUES "+items.map(item=>tuple([
+              owner,item.kind,"preview:"+item.item_id,JSON.stringify(item.payload),1,0,Date.now()
+             ])).join(",")+" ON CONFLICT(owner_id,kind,item_id) DO NOTHING";
+             assert.ok(Buffer.byteLength(sql)<95000);
+             writes+=(await query(sql))[0].meta.changes;
+            }
+            return writes;
+           }
+           assert.equal(await timed("write",importAccounts),830);
+           assert.equal(await timed("retry",importAccounts),0);
+           await timed("verify",async()=>{
+            for(const {login,data} of accounts){
+             const owner=placement.find(row=>row.login_id===login).id;
+             const items=[...snapshotItems(data).values(),...pageItems(data.wordPages).values()];
+             const expected=new Map(items.map(item=>[item.kind+":"+item.item_id,digest(JSON.stringify(item.payload))]));
+             if(login==="Okada")expected.set("site:baseline",digest(JSON.stringify(original)));
+             const actual=await value("SELECT kind,item_id,payload,revision,deleted FROM v18_app_items WHERE owner_id="+literal(owner));
+             assert.equal(actual.length,expected.size);
+             for(const row of actual){
+              assert.equal(row.revision,1);
+              assert.equal(row.deleted,0);
+              assert.equal(digest(row.payload),expected.get(row.kind+":"+row.item_id.slice(8)));
+             }
+            }
+           });
+           await timed("restore",async()=>{
+            await verifyTarget();
+            await api(dbPath+"/time_travel/restore?bookmark="+encodeURIComponent(bookmark),"POST");
+            const restored=await value("SELECT owner_id,item_id,payload FROM v18_app_items ORDER BY item_id");
+            assert.deepEqual(restored,[{owner_id:"synthetic-Okada",item_id:"preview:baseline",payload:JSON.stringify(original)}]);
+            assert.deepEqual(await value("SELECT id,login_id,display_name,role,active,must_change_password FROM v18_users ORDER BY login_id"),placement);
+           });
+           console.log(JSON.stringify({accounts:5,sites:5,records:750,wordPages:75,elapsedMs:elapsed}));
+          }finally{
+           await rm(dir,{recursive:true,force:true});
+           if(dbPath){
+            await verifyTarget();
+            await api(dbPath,"DELETE");
+            console.log("Temporary rehearsal database removed.");
+           }
+          }
+          JS
