@@ -3,7 +3,7 @@ import {pageItems} from "./word-pages.mjs";
 
 export async function normalizeBackup(backup, employee, migrateSiteIds) {
  if (!Array.isArray(backup?.sites)||!Array.isArray(backup.records)||backup.accountOwner!==undefined) {
-  throw Error("旧版の設定画面で保存したバックアップJSONを選択してください。");
+  throw Error("旧版の設定画面で保存したバックアップを選択してください。");
  }
  if (backup.employeeProfile && backup.employeeProfile!==employee) {
   throw Error("バックアップの社員設定とログイン中の社員が一致しません。");

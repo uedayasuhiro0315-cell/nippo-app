@@ -24,15 +24,34 @@ export function legacyAppAssets() {
  let [, markup, ui] = parts;
  markup = replace(markup, /<main\b([^>]*)>/, markup.match(/<main\b[^>]*>/)[0].replace("<main", "<main hidden"));
  markup = replace(markup, /<div class="appTop">/, '<div class="appTop" hidden>');
- markup = replace(markup, /<body>/, '<body><div class="note"><span id="v18-storage-status" role="status">ログイン状態を確認中…</span> <a id="v18-login" href="/app-preview/">クラウドの最新データを読み込む</a> <button class="btn alt" type="button" id="v18-logout" hidden>ログアウト</button> <button class="btn alt" type="button" id="v18-offline" hidden>オフライン起動を準備</button></div>');
+ markup = replace(markup, /<body>/, '<body><div id="v18-boot" class="note"><span id="v18-storage-status" role="status">ログイン状態を確認中…</span><a id="v18-reopen" href="/app-preview/" hidden>日報画面を開き直す</a></div>');
+ const specCard=markup.match(/<div class="card"><details id="masterImportDetails">[\s\S]*?<\/details><\/div>/)?.[0];
+ if(!specCard)throw Error("Legacy specification panel missing");
+ markup=markup.replace(specCard,"");
+ markup = replace(markup, /<button[^>]+id="registerNewSite"[^>]*>[^<]*<\/button>/, "");
+ markup = replace(markup, /<h3>バックアップデータの取り込み<\/h3>[\s\S]*?<hr>/, "");
+ markup = replace(markup, /<h3>CSV出力<\/h3>([\s\S]*?)<hr>/,
+  '<details id="v18-admin-csv" class="note" hidden><summary>管理者・CSV出力</summary>'+
+  markup.match(/<h3>CSV出力<\/h3>([\s\S]*?)<hr>/)[1]+'</details><hr>');
+ markup = replace(markup, /<h3>Word日報・Excel月報[^<]*<\/h3>/, "<h3>Word日報・Excel月報</h3>");
+ markup = replace(markup, /<p class="muted">端末の記録だけを使用。[^<]*<\/p>/, "");
+ markup = replace(markup, /<p class="muted">Excel月報は登録済みの固定雛形[^<]*<\/p>/,
+  '<p class="muted">Excel月報は、ログイン中の社員が作業員に含まれる記録を集計します。</p>');
+ markup = replace(markup, /<p class="muted">Excelは固定した元雛形[^<]*<\/p>/, "");
+ markup = replace(markup, /<p class="muted">社員設定・CSV出力・バックアップ・過去のWord取込はこちらで管理します。<\/p>/, "");
+ markup = replace(markup, /<p class="muted" id="employeeInfo">[^<]*<\/p>/, "");
+ markup = markup.replace("作業日報を書かずに現場だけ先に登録できます。仕様書に載っていなくても登録可能。","新規現場は日報の保存と一緒に登録します。")
+  .replace(/Ver\.17\.3\.29 ／ 更新：[^<]+/,"Ver.18.0 開発版")
+  .replace("バックアップ（JSON）を保存","バックアップを保存")
+  .replace("過去のWord日報を初回取り込み（Ver.16）","過去のWord日報を取り込む");
  markup = replace(markup, /<link[^>]*href="manifest\.webmanifest"[^>]*>/, "");
  markup = replace(markup, /日報は端末内保存 · 仕様書情報のみクラウド共有/, "開発用日報 · 端末保存");
  markup = replace(markup, /<strong>社員ごとの設定（このiPhone専用）<\/strong><label for="myEmployee">この端末を使う社員<\/label>/, '<strong>ログイン中の社員</strong><label for="myEmployee">社員名</label>');
  markup = replace(markup, /<select id="myEmployee">/, '<select id="myEmployee" disabled>');
 
- markup = replace(markup, /<h3>バックアップを復元<\/h3>/, `<h3>旧版JSONから移行</h3>
+ markup = replace(markup, /<h3>バックアップを復元<\/h3>/, `<h3>旧版バックアップから移行</h3>
  <p>開発環境ではテスト用のデータを使用してください。読み込み結果を確認してから、ログイン中の社員に追加します。</p>
- <label for="legacyBackupFile">旧版バックアップJSON</label>
+ <label for="legacyBackupFile">旧版で保存したバックアップ</label>
  <input type="file" id="legacyBackupFile" accept=".json,application/json">
  <div id="legacyBackupSummary" role="status"></div>
  <button type="button" class="btn alt" id="legacyBackupCommit" disabled>確認したデータを追加する</button><hr>
@@ -55,6 +74,13 @@ export function legacyAppAssets() {
 
  markup = replace(markup, /<section id="settings" class="tab hidden"><div class="card"><h2>設定<\/h2>/,
   `<section id="settings" class="tab hidden"><div class="card"><h2>設定</h2>
+   <div id="v18-settings-controls" class="note">
+    <h3>同期・ログイン</h3><p id="v18-account-status"></p>
+    <a id="v18-login" class="btn alt" href="/app-preview/">最新データを取得</a>
+    <button class="btn alt" type="button" id="v18-logout" hidden>ログアウト</button>
+    <button class="btn alt" type="button" id="v18-offline" hidden>オフライン起動を準備</button>
+   </div>
+   <div id="v18-spec-settings"></div>
    <details id="adminUsers" class="note" hidden>
     <summary>管理者・社員管理</summary>
     <form id="adminUserCreate">
@@ -68,12 +94,24 @@ export function legacyAppAssets() {
     <p id="adminUserStatus" role="status"></p>
     <div id="adminUserList"></div>
    </details>`);
+ const specPanel=specCard.replace('<div class="card"><details id="masterImportDetails">','<details id="masterImportDetails" class="note hidden">')
+  .replace('</details></div>','</details>')
+  .replace('仕様書一覧PDFを追加・更新','管理者・共有仕様書')
+  .replace(/<p class="muted">新しいPDFを読み込んで[^<]*<\/p>/,
+   '<p class="muted">PDFから番号と物件名を確認し、共有仕様書に追加できます。</p>')
+  .replace(/<p class="muted">仕様書を1件ずつ削除できます。[^<]*<\/p>/,"");
+ markup=replace(markup, /<div id="v18-spec-settings"><\/div>/,specPanel);
  const scoped = source => replace(source.replace(/window\.localStorage/g, "localStorage"), /'use strict';/, "'use strict';const localStorage=window.nippoPreview.storage;");
  ui = scoped(ui);
- ui = replace(ui, /const employeeSelect=\$\('myEmployee'\);for[^\n]+?;\$\('registerNewSite'\)/, `const employeeSelect=$('myEmployee');
+ ui = replace(ui, /const employeeSelect=\$\('myEmployee'\);for[^\n]+?;\$\('registerNewSite'\)\.addEventListener\('click',\(\)=>\{[\s\S]*?\n\}\);/,
+  `const employeeSelect=$('myEmployee');
  if(!employees.includes(myEmployee()))employees.push(myEmployee());
- employeeSelect.replaceChildren(option(myEmployee(),myEmployee()));
- $('registerNewSite')`);
+ employeeSelect.replaceChildren(option(myEmployee(),myEmployee()));`);
+ ui = replace(ui, /\$\('registerNewSite'\)\.classList\.toggle\('hidden',v!=='__new'\);/, "");
+ ui = replace(ui, /\$\('importPast'\)\.onclick=[\s\S]*?(?=function showTab)/, "");
+ ui = ui.replaceAll("JSONバックアップ","バックアップ");
+ ui = replace(ui, /\$\('csv'\)\.onclick=\(\)=>\{/, "$('csv').onclick=()=>{if(!window.nippoPreview.isAdmin)return;");
+ ui = replace(ui, /\$\('allcsv'\)\.onclick=\(\)=>download\(/, "$('allcsv').onclick=()=>window.nippoPreview.isAdmin&&download(");
  ui = replace(ui, /function entrySpecNorm/, `function existingEntrySite(name){
  const names=OFFICIAL_MASTER.filter(row=>row.name===name);
  const knownNos=new Set(names.map(row=>row.no));
@@ -85,16 +123,7 @@ export function legacyAppAssets() {
  if(site&&site.status!=='active'){alert('この仕様書は終了・保管済みの物件に登録されています。必要に応じて既存物件を復元してください。');return false;}
  return site||null;
 }
-function useExistingEntrySite(site){
- $('site').value=site.id;entrySpecKey='';entrySpecOriginal='';$('newSite').value='';
- renderPerson();renderEntrySpecs();
-}
 function entrySpecNorm`);
- ui = replace(ui, / if\(db\.sites\.some\(s=>s.name===name\)&&!confirm/,
-  ` const existing=existingEntrySite(name);
- if(existing===false)return;
- if(existing){useExistingEntrySite(existing);toast('登録済みの物件を選択しました');return;}
- if(db.sites.some(s=>s.name===name)&&!confirm`);
  ui = replace(ui, /e\.preventDefault\(\);const siteChoice=\$\('site'\)\.value;/,
   `e.preventDefault();let siteChoice=$('site').value;
  if(siteChoice==='__new'){
@@ -211,7 +240,7 @@ function entrySpecNorm`);
  const cloudList=document.createElement('div');cloud.append(heading,cloudList);
  const devControls=document.createElement('div');
  devControls.append(guidance,exportBtn,cloud);
- note.append(devControls);
+ box.prepend(devControls);
  const devAPI="/preview-specifications";
  let busy=false;`);
  shared = replace(shared, /    const token=prompt\('管理者用の秘密キーを入力してください'\);if\(!token\)return;\n/, "");

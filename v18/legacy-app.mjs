@@ -8,6 +8,11 @@ import {setupAdminReports} from "./admin-reports.mjs";
 import {setupLegacyMigration} from "./legacy-migration-ui.mjs";
 
 const status = document.getElementById("v18-storage-status");
+const boot = document.getElementById("v18-boot");
+const reopen = document.getElementById("v18-reopen");
+const accountStatus = document.getElementById("v18-account-status");
+const settingsControls = document.getElementById("v18-settings-controls");
+const adminCSV = document.getElementById("v18-admin-csv");
 const app = document.querySelector("main");
 const navigation = document.querySelector(".appTop");
 const refresh = document.getElementById("v18-login");
@@ -91,12 +96,14 @@ async function start() {
   review.className = "btn alt";
   review.textContent = "同期の競合を確認";
   review.hidden = true;
-  status.parentNode.append(review);
+  settingsControls.append(review);
   const conflictDialog = document.createElement("dialog");
   document.body.append(conflictDialog);
   const close = () => {
    if (conflictDialog.open) conflictDialog.close();
    review.hidden = true;
+   boot.hidden = false;
+   reopen.hidden = false;
    clearReports?.();
    clearUsers?.();
    active = false;
@@ -128,7 +135,8 @@ async function start() {
    const held = pending.filter(op => op.held).length;
    review.hidden = !held || app.hidden;
    review.disabled = !connected || syncing;
-   status.textContent = user.display_name + " ／ " + (!connected?"オフライン・端末保存":syncing?"同期中":problem||"端末保存") +
+   adminCSV.hidden = !(connected&&!offlineOnly&&user.role==="admin");
+   accountStatus.textContent = user.display_name + " ／ " + (!connected?"オフライン・端末保存":syncing?"同期中":problem||"端末保存") +
     "・送信待ち " + pending.length + "件" + (held?"（競合保留 "+held+"件）":"");
   }
   async function sync(receive = false) {
@@ -372,6 +380,7 @@ async function start() {
    logout.hidden = false;
    navigation.hidden = false;
    app.hidden = false;
+   boot.hidden = true;
    updateStatus();
    await lifetime;
   } finally {
@@ -385,4 +394,4 @@ async function start() {
  });
 }
 
-start().catch(error => { status.textContent = error.message; });
+start().catch(error => { status.textContent = error.message; reopen.hidden = false; });
