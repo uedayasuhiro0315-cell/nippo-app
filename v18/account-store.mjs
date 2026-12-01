@@ -22,7 +22,7 @@ export function accountStore(storage,owner){
    const same=x=>x.kind===change.kind&&x.item_id===change.item_id;
    const queued=s.pending.filter(same);const last=queued.at(-1);
    const prior=s.base.find(same);
-   if(prior?.deleted)throw Error("Deleted ID cannot be reused");
+   if(!change.deleted&&(prior?.deleted||queued.some(op=>op.sent&&op.deleted)))throw Error("Deleted ID cannot be reused");
    if(last&&!last.sent){
     if(change.deleted&&last.revision===0){s.pending=s.pending.filter(x=>x.operation_id!==last.operation_id);continue;}
     Object.assign(last,change,{operation_id:crypto.randomUUID()});if(change.deleted)delete last.payload;
@@ -56,12 +56,12 @@ export function accountStore(storage,owner){
  // Only resolve a confirmed server rejection, never an ambiguous network failure.
  function resolveRejected(operationId,remote,choice){
   const s=read(),op=s.pending.find(x=>x.operation_id===operationId);
-  if(!op||!op.sent||!remote||remote.kind!==op.kind||remote.item_id!==op.item_id||!Number.isSafeInteger(remote.revision)||remote.revision<=op.revision||![0,1,true,false].includes(remote.deleted))throw Error("Invalid conflict");
+  if(!op||!op.sent||!remote||remote.kind!==op.kind||remote.item_id!==op.item_id||!Number.isSafeInteger(remote.revision)||remote.revision<op.revision||![0,1,true,false].includes(remote.deleted)||(remote.revision===op.revision&&!(remote.deleted&&!op.deleted)))throw Error("Invalid conflict");
   const same=x=>x.kind===op.kind&&x.item_id===op.item_id;
-  if(choice==="hold"){op.held=true;write(s);return;}
-  if(!["remote","local"].includes(choice))throw Error("Invalid choice");
   const deleted=Boolean(remote.deleted);
   if(!deleted&&!validPayload(op.kind,op.item_id,remote.payload))throw Error("Invalid remote payload");
+  if(choice==="hold"){op.held=true;write(s);return;}
+  if(!["remote","local"].includes(choice))throw Error("Invalid choice");
   const pages=op.kind==="word_page";const rows=pages?null:s.data[op.kind==="site"?"sites":"records"],local=pages?allItems(s.data).get("word_page:"+op.item_id)?.payload:rows.find(x=>x.id===op.item_id);
   if(choice==="local"&&deleted&&local)throw Error("Deleted remote item requires a new ID");
   s.pending=s.pending.filter(x=>!same(x));
@@ -69,7 +69,7 @@ export function accountStore(storage,owner){
   if(choice==="remote"&&pages){s.data.wordPages??={};if(local)delete s.data.wordPages[local.key];if(!deleted){const {key,date,ids}=remote.payload;s.data.wordPages[key]={date,ids};}}
   else if(choice==="remote"){const i=rows.findIndex(x=>x.id===op.item_id);if(i>=0)rows.splice(i,1);if(!deleted)rows.push(clone(remote.payload));}
   else if(!deleted){s.pending.push({kind:op.kind,item_id:op.item_id,owner_id:owner,revision:remote.revision,operation_id:crypto.randomUUID(),deleted:!local,...(local?{payload:clone(local)}:{})});}
-  snapshotItems(s.data);write(s);
+  allItems(s.data);write(s);
  }
  return {read,save,next,acknowledge,receive,resolveRejected};
 }
