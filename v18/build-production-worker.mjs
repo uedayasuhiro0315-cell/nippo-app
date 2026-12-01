@@ -56,6 +56,9 @@ export default {async fetch(req,env){
 }};
 `;
 writeFileSync(join(dir,"worker.mjs"),source);
+const schema=name=>read("../.github/workflows/"+name).match(/cat <<'SQL'\n([\s\S]*?)\n\s+SQL/)[1];
+const specSchema=read("../.github/workflows/deploy-v18-auth.yml").match(/sql:"(CREATE TABLE IF NOT EXISTS v18_preview_specs[^"]+)"/)[1];
+writeFileSync(join(dir,"schema.sql"),[schema("init-v18-auth.yml"),schema("init-v18-app.yml"),specSchema+";"].join("\n")+"\n");
 writeFileSync(join(dir,"release-settings.json"),JSON.stringify({
  worker:"nippo-cloud-api-prod",database:"nippo-cloud-db-prod",initialReleaseReady:"no",
  requiredBinding:"DB",accessScope:"all_worker_traffic"
