@@ -12,14 +12,16 @@ button{background:#235b9d;color:white;border:0;margin-top:14px}
 <main><h1>植田防災 日報アプリ</h1><section>
 <form id="login">
  <h2>ログイン</h2>
+ <p id="loginCaseNote">社員IDの大文字・小文字は区別しません。パスワードの大文字・小文字は区別します。</p>
  <label for="loginId">社員ID</label><input id="loginId" autocomplete="username" autocapitalize="none" maxlength="64" required>
- <label for="password">パスワード</label><input id="password" type="password" autocomplete="current-password" maxlength="128" required>
+ <label for="password">パスワード</label><input id="password" aria-describedby="loginCaseNote" type="password" autocomplete="current-password" maxlength="128" required>
  <button>ログイン</button>
 </form>
 <form id="change" hidden>
  <h2>初回パスワード変更</h2>
- <label for="current">現在のパスワード</label><input id="current" type="password" autocomplete="current-password" maxlength="128" required>
- <label for="next">新しいパスワード</label><input id="next" type="password" autocomplete="new-password" maxlength="128" required>
+ <p id="changeCaseNote">現在のパスワード・新しいパスワードは、大文字・小文字を区別します。</p>
+ <label for="current">現在のパスワード</label><input id="current" aria-describedby="changeCaseNote" type="password" autocomplete="current-password" maxlength="128" required>
+ <label for="next">新しいパスワード</label><input id="next" aria-describedby="changeCaseNote" type="password" autocomplete="new-password" maxlength="128" required>
  <button>変更する</button><button id="logout" type="button">ログアウト</button>
 </form>
 <p id="message" role="status"></p>
