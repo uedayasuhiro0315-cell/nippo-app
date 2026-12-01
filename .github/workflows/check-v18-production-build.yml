@@ -1,0 +1,63 @@
+name: Verify v18 production build without publishing
+on:
+  push:
+    branches: [dev/v18-cloud-sync]
+    paths: ['v18/build-production-worker.mjs', 'v18/production-login.html', 'v18/build-legacy-app.mjs', 'v18/worker.mjs', '.github/workflows/check-v18-production-build.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Build and verify unpublished production Worker
+        shell: bash
+        run: |
+          set -euo pipefail
+          out=$(mktemp -d)
+          trap 'rm -rf "$out"' EXIT
+          node v18/build-production-worker.mjs "$out/release"
+          node --check "$out/release/worker.mjs"
+          RELEASE_DIR="$out/release" node --input-type=module <<'JS'
+          import assert from "node:assert/strict";
+          import {readFileSync} from "node:fs";
+          import {pathToFileURL} from "node:url";
+          const dir=process.env.RELEASE_DIR;
+          const settings=JSON.parse(readFileSync(dir+"/release-settings.json","utf8"));
+          assert.equal(settings.initialReleaseReady,"no");
+          assert.equal(settings.worker,"nippo-cloud-api-prod");
+          assert.equal(settings.database,"nippo-cloud-db-prod");
+          const {default:worker}=await import(pathToFileURL(dir+"/worker.mjs"));
+          const origin="https://example.invalid";
+          const get=(path,env={})=>worker.fetch(new Request(origin+path),env);
+          for(const path of ["/","/app-preview/","/auth/me","/integration/"]){
+           assert.equal((await get(path)).status,503);
+          }
+          const ready={NIPPO_RELEASE_READY:"yes"};
+          const login=await (await get("/",ready)).text();
+          assert.match(login,/初回パスワード変更/);
+          assert.doesNotMatch(login,/認証テスト|testadmin|syncPanel/);
+          const app=await (await get("/app-preview/",ready)).text();
+          assert.match(app,/Ver\.18\.0/);
+          assert.doesNotMatch(app,/開発環境|開発版/);
+          for(const path of ["/integration/","/sw.js","/sync/items","/app-sync/items"]){
+           assert.equal((await get(path,ready)).status,404);
+          }
+          assert.equal((await get("/auth/me",ready)).status,401);
+          assert.equal((await get("/app-preview/preview-sw.js",ready)).status,200);
+          const token="a".repeat(64);
+          const response=await worker.fetch(new Request(origin+"/auth/password",{
+           method:"POST",headers:{Origin:origin,Cookie:"__Host-nippo_session="+token,"Content-Type":"application/json"},
+           body:JSON.stringify({current_password:"fixture",new_password:"fixture"})
+          }),{...ready,DB:{prepare(sql){
+           assert.match(sql,/FROM v18_sessions/);
+           return {bind:()=>({first:()=>({id:"fixture",must_change_password:1})})};
+          }}});
+          assert.equal(response.status,400);
+          assert.equal((await response.json()).error,"choose_different_password");
+          console.log("Production build, default lock, auth route and fixture isolation passed");
+          JS
