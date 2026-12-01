@@ -27,6 +27,21 @@ export function legacyAppAssets() {
  <button type="button" class="btn alt" id="legacyBackupCommit" disabled>確認したデータを追加する</button><hr>
  <h3>バックアップを復元</h3>`);
 
+ markup = replace(markup, /<h2>出力<\/h2>/, `<h2>出力</h2>
+ <details id="adminReports" class="note" hidden>
+  <summary>管理者・社員別日報</summary>
+  <label for="reportEmployee">社員</label><select id="reportEmployee" disabled></select>
+  <label for="reportMonth">20日締めの月</label><input type="month" id="reportMonth">
+  <button class="btn alt" type="button" id="reportLoad" disabled>日報を表示</button>
+  <p id="reportStatus" role="status">社員一覧を読み込みます。</p>
+  <div class="actions">
+   <button class="btn alt" type="button" id="reportWord" disabled>選択月のWord日報</button>
+   <button class="btn alt" type="button" id="reportExcel" disabled>選択月のExcel月報</button>
+  </div>
+  <p class="muted">Wordのページ番号と日付は選択月の記録から作成します。</p>
+  <div id="reportRows"></div>
+ </details>`);
+
  const scoped = source => replace(source.replace(/window\.localStorage/g, "localStorage"), /'use strict';/, "'use strict';const localStorage=window.nippoPreview.storage;");
  ui = scoped(ui);
  ui = replace(ui, /const employeeSelect=\$\('myEmployee'\);for[^\n]+?;\$\('registerNewSite'\)/, `const employeeSelect=$('myEmployee');
@@ -69,7 +84,7 @@ export function legacyAppAssets() {
   "if(!Object.hasOwn(STAFF_PROFILES,me))return {employee:me,fullName:me,company:'植田防災'};");
  exporter = replace(exporter, /const employee=selectedStaffProfile\(\)\.employee;\n  const conf=MONTHLY_SHEETS\.find\(s=>s.employee===employee\);/,
   `const profile=selectedStaffProfile(), employee=profile.employee;
-  const templateEmployee=window.nippoPreview.testAccount?'植田':employee;
+  const templateEmployee=testAccount?'植田':employee;
   const conf=MONTHLY_SHEETS.find(s=>s.employee===templateEmployee);`);
  exporter = replace(exporter, /includes\(employee\)\)throw Error\('選択した社員のタブを確認できません'\)/,
   "includes(templateEmployee))throw Error('選択した社員のタブを確認できません')");
@@ -82,9 +97,34 @@ export function legacyAppAssets() {
   try{await buildWord(status,onlySite);}finally{exportingWord=false;}
  }
  async function buildWord(status,onlySite)`);
+ exporter = replace(exporter, /function save\(blob,name\)\{return window\.nippoSaveBlob\(blob,name\)\}/,
+  "function save(blob,name){return saveBlob(blob,name)}");
+ exporter = exporter.replaceAll("document.getElementById('cutoff').value","getMonth()");
+ exporter = replace(exporter, /s\.status===status&&\(!onlySite/, "(status===null||s.status===status)&&(!onlySite");
+ exporter = replace(exporter, /pageMetaSave\(pendingMeta\);/, "if(!readOnly)pageMetaSave(pendingMeta);");
+ exporter = replace(exporter, /status==='active'\?'継続日報':'消防検査・作業終了日報'/,
+  "status===null?selectedStaffProfile().employee+' 日報':status==='active'?'継続日報':'消防検査・作業終了日報'");
+ exporter = replace(exporter, /  showMonthlyBackupReminder\(\);/, "  if(!readOnly)showMonthlyBackupReminder();");
+ exporter = replace(exporter, /document\.getElementById\('wordActive'\)\.onclick=[^\n]+/, "return {word,excel,period};");
+ exporter = replace(exporter, /^\(function\(\)\{'use strict';/,
+  "function createExporter({storage:localStorage,getMonth,saveBlob,testAccount,readOnly=false}){");
  exporter = replace(exporter, /\}\)\(\);\s*window\.exportArchivedWord=\(siteName\)=>word\('archived',siteName\);/,
-  "window.exportArchivedWord=siteId=>word('archived',siteId);\n})();");
- exporter = "(() => {const localStorage=window.nippoPreview.storage;\n" + exporter + "\n})();";
+  `}`);
+ exporter = `(() => {
+ 'use strict';
+ ${exporter}
+ const exporter=createExporter({
+  storage:window.nippoPreview.storage,
+  getMonth:()=>document.getElementById('cutoff').value,
+  saveBlob:(blob,name)=>window.nippoSaveBlob(blob,name),
+  testAccount:window.nippoPreview.testAccount
+ });
+ document.getElementById('wordActive').onclick=()=>exporter.word('active').catch(e=>alert('Word出力エラー：'+e.message));
+ document.getElementById('wordClosed').onclick=()=>exporter.word('closed').catch(e=>alert('Word出力エラー：'+e.message));
+ document.getElementById('excelExport').onclick=exporter.excel;
+ window.exportArchivedWord=siteId=>exporter.word('archived',siteId);
+ window.nippoReportExports=Object.freeze({createExporter,period:exporter.period});
+ })();`;
 
  let shared = read("shared-spec.js");
  shared = replace(shared, / const guidance=[\s\S]*?(?= let lastTimestamp)/, " box.classList.add('hidden');\n");
@@ -95,7 +135,7 @@ export function legacyAppAssets() {
   "export-v16.js": ["text/javascript", exporter],
   "shared-spec.js": ["text/javascript", shared]
  };
- for (const name of ["legacy-app.mjs","legacy-storage.mjs","legacy-migration.mjs","legacy-migration-ui.mjs","cloud-transport.mjs","account-store.mjs","legacy-adapter.mjs","word-pages.mjs"]) {
+ for (const name of ["legacy-app.mjs","admin-reports.mjs","legacy-storage.mjs","legacy-migration.mjs","legacy-migration-ui.mjs","cloud-transport.mjs","account-store.mjs","legacy-adapter.mjs","word-pages.mjs"]) {
   assets[name] = ["text/javascript", read("v18/"+name)];
  }
  for (const name of ["import-v9.js","rich-work.js"]) assets[name] = ["text/javascript", read(name)];

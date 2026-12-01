@@ -2,6 +2,7 @@ import {accountStore} from "./account-store.mjs";
 import {cloudTransport,synchronize} from "./cloud-transport.mjs";
 import {legacyStorage} from "./legacy-storage.mjs";
 
+import {setupAdminReports} from "./admin-reports.mjs";
 import {setupLegacyMigration} from "./legacy-migration-ui.mjs";
 
 const status = document.getElementById("v18-storage-status");
@@ -54,7 +55,9 @@ async function start() {
   ]));
   let release;
   const lifetime = new Promise(resolve => { release = resolve; });
+  let clearReports;
   const close = () => {
+   clearReports?.();
    active = false;
    controller.abort();
    app.hidden = true;
@@ -66,7 +69,7 @@ async function start() {
   const revalidate = async () => {
    try {
     const current = await session();
-    if (current?.id !== user.id || current.must_change_password) {
+    if (current?.id !== user.id || current.role !== user.role || current.must_change_password) {
      close();
      status.textContent = "ログイン状態が変更されました。再ログインしてください。";
     }
@@ -77,9 +80,10 @@ async function start() {
   document.addEventListener("visibilitychange", revalidate);
   const interval = setInterval(revalidate, 15000);
   const store = accountStore(accountStorage,user.id);
-  const transport = cloudTransport((url,options) => fetch(url,{
+  const fetcher = (url,options) => fetch(url,{
    ...options, signal:AbortSignal.any([controller.signal,AbortSignal.timeout(8000)])
-  }),{prefix:"/preview-sync"});
+  });
+  const transport = cloudTransport(fetcher,{prefix:"/preview-sync"});
   let syncing = false, problem = "";
   function updateStatus() {
    if (!active) return;
@@ -136,6 +140,21 @@ async function start() {
    await loadScript("./import-v9.js");
    await loadScript("./rich-work.js");
    guard();
+   if (user.role==="admin") {
+    clearReports = setupAdminReports({
+     actor:user.id,fetcher,exports:window.nippoReportExports,saveBlob:window.nippoSaveBlob,
+     async requireAdmin() {
+      guard();
+      const latest = await session();
+      guard();
+      if (latest?.id!==user.id || latest.role!=="admin" || latest.must_change_password) {
+       close();
+       status.textContent = "管理者として再ログインしてください。";
+       throw Error("管理者の認証を確認できませんでした。");
+      }
+     }
+    });
+   }
    updateStatus();
    navigation.hidden = false;
    app.hidden = false;

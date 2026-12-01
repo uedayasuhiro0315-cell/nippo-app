@@ -12,7 +12,7 @@ export async function appSync(req,db,user){
   const namespace="preview:";
   if(req.method==="GET"&&url.pathname===route+"/items"){
     const owner=url.searchParams.get("owner")||user.id;
-    if(owner!==user.id&&(preview||user.role!=="admin"))return reply({error:"forbidden"},403);
+    if(owner!==user.id&&user.role!=="admin")return reply({error:"forbidden"},403);
     const after=url.searchParams.get("after")||"";
     if(after.length>150)return reply({error:"bad_request"},400);
     const rows=await db.prepare("SELECT kind,item_id,payload,revision,deleted,updated_at FROM v18_app_items WHERE owner_id=? AND (substr(item_id,1,8)=?)=? AND (kind||':'||item_id)>? ORDER BY (kind||':'||item_id) LIMIT 101").bind(owner,namespace,preview?1:0,after).all();
