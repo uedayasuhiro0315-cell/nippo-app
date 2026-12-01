@@ -75,6 +75,10 @@ Node.js 24の環境で `node v18/test-production-cutover.mjs` を実行すると
 
 2026-12-02の[準備実行](https://github.com/uedayasuhiro0315-cell/nippo-app/actions/runs/46688199906)で、専用の本番WorkerとD1を新規作成した。DBの社員・セッション・日報・開発用仕様書が0件、DBのバインドが一致、公開・プレビューURLが無効、公開ロックが `no` の状態を確認した。次に実施するのは、停止状態での本番アカウント登録と受入試験。
 
+2026-12-02の[停止状態での初期登録](https://github.com/uedayasuhiro0315-cell/nippo-app/actions/runs/46691969883)で、最新版と5アカウントを本番用環境に反映した。社員5人はいずれも停止中で、セッション・日報・仕様書は0件、公開URLとプレビューURLは無効。準備用パスワードは配布していない。
+
+切替時に `node v18/prepare-production-roster.mjs 未作成の保存先 --rotate-inactive` で、5人分の最終初期パスワードを発行する。生成された `rotate.json` を本番D1に適用する。5人とも氏名・権限が一致し、利用停止中で初回変更待ち、かつセッションがない場合に限り、全員のハッシュが一括更新される。更新結果が5人分であることを確認してから個別案内を使う。
+
 ## 本番書き込みの事前照合と初回ログイン
 
 - 本番D1の予定名は `nippo-cloud-db-prod`。本番Workerには、そのDBのUUIDをバインドする。開発版のWorker・D1とは別にする。
