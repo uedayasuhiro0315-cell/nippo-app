@@ -2,6 +2,7 @@ import {accountStore} from "./account-store.mjs";
 import {cloudTransport,synchronize} from "./cloud-transport.mjs";
 import {legacyStorage} from "./legacy-storage.mjs";
 
+import {setupAdminUsers} from "./admin-users.mjs";
 import {setupAdminReports} from "./admin-reports.mjs";
 import {setupLegacyMigration} from "./legacy-migration-ui.mjs";
 
@@ -56,9 +57,10 @@ async function start() {
   ]));
   let release;
   const lifetime = new Promise(resolve => { release = resolve; });
-  let clearReports;
+  let clearReports, clearUsers;
   const close = () => {
    clearReports?.();
+   clearUsers?.();
    active = false;
    controller.abort();
    logout.hidden = true;
@@ -143,6 +145,7 @@ async function start() {
    await loadScript("./rich-work.js");
    guard();
    if (user.role==="admin") {
+    clearUsers = setupAdminUsers(fetcher);
     clearReports = setupAdminReports({
      actor:user.id,fetcher,exports:window.nippoReportExports,saveBlob:window.nippoSaveBlob,
      async requireAdmin() {

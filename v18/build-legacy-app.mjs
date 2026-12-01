@@ -42,6 +42,21 @@ export function legacyAppAssets() {
   <div id="reportRows"></div>
  </details>`);
 
+ markup = replace(markup, /<section id="settings" class="tab hidden"><div class="card"><h2>設定<\/h2>/,
+  `<section id="settings" class="tab hidden"><div class="card"><h2>設定</h2>
+   <details id="adminUsers" class="note" hidden>
+    <summary>管理者・社員管理</summary>
+    <form id="adminUserCreate">
+     <h3>一般社員を登録</h3>
+     <label for="adminUserName">社員名</label><input id="adminUserName" maxlength="80" required>
+     <label for="adminUserId">社員ID（半角英数字・_・-）</label><input id="adminUserId" maxlength="64" autocapitalize="none" spellcheck="false" required>
+     <label for="adminUserPassword">初期パスワード</label><input id="adminUserPassword" type="password" autocomplete="new-password" maxlength="128" required>
+     <button type="submit" class="btn">一般社員を登録</button>
+    </form>
+    <button type="button" class="btn alt" id="adminUserRefresh">社員一覧を再読み込み</button>
+    <p id="adminUserStatus" role="status"></p>
+    <div id="adminUserList"></div>
+   </details>`);
  const scoped = source => replace(source.replace(/window\.localStorage/g, "localStorage"), /'use strict';/, "'use strict';const localStorage=window.nippoPreview.storage;");
  ui = scoped(ui);
  ui = replace(ui, /const employeeSelect=\$\('myEmployee'\);for[^\n]+?;\$\('registerNewSite'\)/, `const employeeSelect=$('myEmployee');
@@ -217,7 +232,7 @@ export function legacyAppAssets() {
   "export-v16.js": ["text/javascript", exporter],
   "shared-spec.js": ["text/javascript", shared]
  };
- for (const name of ["legacy-app.mjs","admin-reports.mjs","legacy-storage.mjs","legacy-migration.mjs","legacy-migration-ui.mjs","cloud-transport.mjs","account-store.mjs","legacy-adapter.mjs","word-pages.mjs"]) {
+ for (const name of ["legacy-app.mjs","admin-reports.mjs","admin-users.mjs","legacy-storage.mjs","legacy-migration.mjs","legacy-migration-ui.mjs","cloud-transport.mjs","account-store.mjs","legacy-adapter.mjs","word-pages.mjs"]) {
   assets[name] = ["text/javascript", read("v18/"+name)];
  }
  for (const name of ["import-v9.js","rich-work.js"]) assets[name] = ["text/javascript", read(name)];
