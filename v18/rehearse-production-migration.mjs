@@ -13,7 +13,7 @@ const convertSiteIds=new Function("validMain","return ("+legacySiteIdConverter()
 const empty=()=>({sites:[],records:[],wordPages:{}});
 const limit=5*1024*1024;
 
-export async function rehearseProductionMigration(manifestPath) {
+export async function prepareMigration(manifestPath) {
  const manifest=JSON.parse(await readFile(manifestPath,"utf8"));
  if(!manifest||typeof manifest!=="object"||Array.isArray(manifest))throw Error("対応表はJSONオブジェクトで指定してください。");
  const expected=new Set(productionRoster.map(person=>person.login));
@@ -21,7 +21,7 @@ export async function rehearseProductionMigration(manifestPath) {
   throw Error("対応表に5人すべてのIDを指定してください。");
  }
  const ownersByFile=new Map();
- const summary=[];
+ const accounts=[];
  for(const {login,employee} of productionRoster){
   const files=manifest[login];
   if(!Array.isArray(files))throw Error(login+" のJSON一覧が指定されていません。");
@@ -45,10 +45,14 @@ export async function rehearseProductionMigration(manifestPath) {
    data=plan.data;
   }
   const dates=data.records.map(row=>row.date).sort();
-  summary.push({login,employee,files:files.length,sites:data.sites.length,records:data.records.length,
-   wordPages:Object.keys(data.wordPages).length,firstDate:dates[0]??null,lastDate:dates.at(-1)??null});
+  accounts.push({login,employee,data,summary:{login,employee,files:files.length,sites:data.sites.length,records:data.records.length,
+   wordPages:Object.keys(data.wordPages).length,firstDate:dates[0]??null,lastDate:dates.at(-1)??null}});
  }
- return summary;
+ return accounts;
+}
+
+export async function rehearseProductionMigration(manifestPath) {
+ return (await prepareMigration(manifestPath)).map(account=>account.summary);
 }
 
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
