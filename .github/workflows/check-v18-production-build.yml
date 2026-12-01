@@ -2,7 +2,7 @@ name: Verify v18 production build without publishing
 on:
   push:
     branches: [dev/v18-cloud-sync]
-    paths: ['v18/build-production-worker.mjs', 'v18/production-login.html', 'v18/build-legacy-app.mjs', 'v18/worker.mjs', '.github/workflows/check-v18-production-build.yml']
+    paths: ['v18/build-production-worker.mjs', 'v18/production-login.html', 'v18/prepare-production-roster.mjs', 'v18/production-roster.mjs', 'v18/build-legacy-app.mjs', 'v18/worker.mjs', '.github/workflows/check-v18-production-build.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -22,6 +22,38 @@ jobs:
           trap 'rm -rf "$out"' EXIT
           node v18/build-production-worker.mjs "$out/release"
           node --check "$out/release/worker.mjs"
+          node v18/prepare-production-roster.mjs "$out/credentials"
+          if node v18/prepare-production-roster.mjs "$out/credentials" >/dev/null 2>&1; then
+            echo "Existing handoff directory must not be overwritten."
+            exit 1
+          fi
+          CREDENTIAL_DIR="$out/credentials" node --input-type=module <<'JS'
+          import assert from "node:assert/strict";
+          import {readFileSync,statSync} from "node:fs";
+          import {verifyPassword} from "./v18/auth-core.mjs";
+          import {productionRoster} from "./v18/production-roster.mjs";
+          const dir=process.env.CREDENTIAL_DIR;
+          assert.equal(statSync(dir).mode&0o777,0o700);
+          const sql=JSON.parse(readFileSync(dir+"/seed.json","utf8")).sql;
+          const passwords=new Set();
+          for(const {login,employee,role} of productionRoster){
+           const path=dir+"/"+login+".json";
+           assert.equal(statSync(path).mode&0o777,0o600);
+           const data=JSON.parse(readFileSync(path,"utf8"));
+           assert.equal(data.login,login);
+           assert.equal(data.employee,employee);
+           assert.match(data.password,/^[A-Za-z0-9_-]{16}$/);
+           assert.notEqual(data.password.toLowerCase(),login.toLowerCase());
+           assert.equal(sql.includes(data.password),false);
+           const row=sql.split("),(").find(row=>row.includes("'"+login+"'"));
+           assert.ok(row.includes("'"+role+"','0','1'"));
+           const hash=row.match(/pbkdf2-sha256\$100000\$[a-f0-9]{64}\$[a-f0-9]{64}/)[0];
+           assert.equal(await verifyPassword(data.password,hash),true);
+           passwords.add(data.password);
+          }
+          assert.equal(passwords.size,5);
+          console.log("Five different credentials, matching hashes, inactive accounts, initial change and private files verified");
+          JS
           RELEASE_DIR="$out/release" node --input-type=module <<'JS'
           import assert from "node:assert/strict";
           import {readFileSync} from "node:fs";
