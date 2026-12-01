@@ -112,6 +112,8 @@ export function legacyAppAssets() {
  const historyIntro=sortedSettings.match(/<h3>内部自動バックアップ（直近5世代）<\/h3>(<p[^>]*>[^<]*<\/p>)/)?.[1];
  sortedSettings=replace(sortedSettings, /<h3>内部自動バックアップ（直近5世代）<\/h3>(<p[^>]*>[^<]*<\/p>)<details id="internalHistoryDisclosure" class="historyDisclosure"><summary>直近5世代の履歴を見る<\/summary>/,
   '<details id="internalHistoryDisclosure" class="historyDisclosure note"><summary>内部自動バックアップ（直近5世代）</summary>'+historyIntro);
+ sortedSettings=replace(sortedSettings, /<h3>過去のWord日報を取り込む<\/h3>/,
+  '<div id="v18-shared-spec-status"></div><h3>過去のWord日報を取り込む</h3>');
  markup=markup.replace(settings,sortedSettings);
  const scoped = source => replace(source.replace(/window\.localStorage/g, "localStorage"), /'use strict';/, "'use strict';const localStorage=window.nippoPreview.storage;");
  ui = scoped(ui);
@@ -231,7 +233,12 @@ function entrySpecNorm`);
 
  let shared = read("shared-spec.js");
  shared = replace(shared, / const employee=document.getElementById\('myEmployee'\);\n/, "");
- shared = replace(shared, /if\(!employee\|\|!box\|\|!active\)/, "if(!box||!active)");
+ shared = replace(shared, /const active=document.getElementById\('activeList'\);/, "const host=document.getElementById('v18-shared-spec-status');");
+ shared = replace(shared, /if\(!employee\|\|!box\|\|!active\)/, "if(!box||!host)");
+ shared = replace(shared, /const note=document.createElement\('div'\);/, "const note=document.createElement('details');");
+ shared = replace(shared, /note.innerHTML='<strong>🌐 共有仕様書マスター<\/strong>';/,
+  "const title=document.createElement('summary');title.textContent='共有仕様書マスター';note.append(title);");
+ shared = replace(shared, /active.parentNode.insertBefore\(note,active\);/, "host.append(note);");
  shared = replace(shared, / let busy=false;/, ` const devAPI="/preview-specifications";
  let busy=false;
  async function devRequest(method="GET",payload){
