@@ -5,6 +5,7 @@ const testLogins = new Set(["testadmin","testuser","testuser2"]);
 export function setupAdminReports({actor, fetcher, requireAdmin, exports, saveBlob}) {
  const element = id => document.getElementById(id);
  const panel = element("adminReports"), picker = element("reportEmployee");
+ const mode = element("reportMode"), hint = element("reportWordHint");
  const month = element("reportMonth"), load = element("reportLoad");
  const word = element("reportWord"), excel = element("reportExcel");
  const rows = element("reportRows"), status = element("reportStatus");
@@ -17,7 +18,7 @@ export function setupAdminReports({actor, fetcher, requireAdmin, exports, saveBl
   rows.replaceChildren();
   word.disabled = excel.disabled = true;
  }
- function render(data) {
+ function render(data,host=rows) {
   for (const row of data.records) {
    const node = document.createElement("article");
    node.className = "item";
@@ -31,10 +32,14 @@ export function setupAdminReports({actor, fetcher, requireAdmin, exports, saveBl
    work.textContent = row.work??"";
    work.style.whiteSpace = "pre-wrap";
    node.append(heading,details,work);
-   rows.append(node);
+   host.append(node);
   }
  }
- picker.onchange = month.onchange = () => {
+ picker.onchange = month.onchange = mode.onchange = () => {
+  const submitted=mode.value==="submitted";
+  excel.hidden=submitted;
+  word.textContent=submitted?"提出月分をまとめてWord出力":"選択月のWord日報";
+  hint.textContent=submitted?"提出月に含まれる物件の全履歴を出力します。":"Wordのページ番号と日付は選択月の記録から作成します。";
   clear();
   status.textContent = "社員と締め月を選び、日報を表示してください。";
  };
@@ -50,11 +55,11 @@ export function setupAdminReports({actor, fetcher, requireAdmin, exports, saveBl
    const result = await response.json();
    await requireAdmin();
    if (request!==generation) return;
-   users = result.users.filter(user=>user.id!==actor);
+   users = result.users;
    picker.replaceChildren(...users.map(user => {
     const option = document.createElement("option");
     option.value = user.id;
-    option.textContent = user.display_name+"（"+user.login_id+"）"+(user.active?"":"・停止中");
+    option.textContent = user.display_name+"（"+user.login_id+"）"+(user.id===actor?"・本人":user.active?"":"・停止中");
     return option;
    }));
    picker.disabled = month.disabled = load.disabled = users.length===0;
@@ -68,6 +73,7 @@ export function setupAdminReports({actor, fetcher, requireAdmin, exports, saveBl
   const request = generation;
   const user = users.find(entry=>entry.id===picker.value);
   const cutoffMonth = month.value;
+  const submitted = mode.value==="submitted";
   if (!user||!/^\d{4}-(0[1-9]|1[0-2])$/.test(cutoffMonth)||Number(cutoffMonth.slice(0,4))<2019) {
    status.textContent = "社員と締め月を指定してください。";
    return;
@@ -79,14 +85,39 @@ export function setupAdminReports({actor, fetcher, requireAdmin, exports, saveBl
    await requireAdmin();
    if (request!==generation || !panel.open) return;
    const [from,to] = exports.period(cutoffMonth);
+   const submittedIds = new Set(items.filter(({kind,payload})=>kind==="site"&&payload.status==="archived"&&payload.archivedMonth===cutoffMonth).map(item=>item.item_id));
    const records = items.filter(item=>item.kind==="record").map(item=>item.payload)
-    .filter(row=>row.date>=from&&row.date<=to)
+    .filter(row=>submitted?submittedIds.has(row.siteId):row.date>=from&&row.date<=to)
     .sort((a,b)=>a.date.localeCompare(b.date)||a.start-b.start);
    const siteIds = new Set(records.map(row=>row.siteId));
-   const sites = items.filter(item=>item.kind==="site"&&siteIds.has(item.item_id)).map(item=>item.payload);
-   if (sites.length!==siteIds.size) throw Error("物件情報が同期中です。時間をおいて再読み込みしてください。");
+   const sites = items.filter(item=>item.kind==="site"&&(submitted?submittedIds:siteIds).has(item.item_id)).map(item=>item.payload);
+   if (!submitted&&sites.length!==siteIds.size) throw Error("物件情報が同期中です。時間をおいて再読み込みしてください。");
    const data = {sites,records};
-   selected = {user,cutoffMonth,data};
+   const wordPages=Object.fromEntries(items.filter(item=>item.kind==="word_page")
+    .filter(({payload})=>submittedIds.has(payload.key.split("::")[0]))
+    .map(({payload:{key,date,ids}})=>[key,{date,ids}]));
+   selected = {user,cutoffMonth,data,submitted,wordPages};
+   if(submitted){
+    for(const site of sites){
+     const group=document.createElement("details");
+     group.className="item";
+     const title=document.createElement("summary");
+     const history=records.filter(row=>row.siteId===site.id);
+     title.textContent=site.name+" ／ 日報 "+history.length+"件";
+     const exportOne=document.createElement("button");
+     exportOne.type="button";
+     exportOne.className="btn alt";
+     exportOne.textContent="この物件をWord出力";
+     exportOne.disabled=!history.length;
+     exportOne.onclick=()=>exportSelected("word",site.id);
+     group.append(title,exportOne);
+     render({records:history},group);
+     rows.append(group);
+    }
+    status.textContent=user.display_name+" ／ 提出月 "+cutoffMonth+" ／ "+sites.length+"物件・日報 "+records.length+"件";
+    word.disabled=!records.length;
+    return;
+   }
    render(data);
    const monthlyCount = records.filter(row=>row.workers?.includes(user.display_name)).length;
    status.textContent = user.display_name+" ／ "+from+"〜"+to+" ／ 日報 "+records.length+
@@ -97,13 +128,13 @@ export function setupAdminReports({actor, fetcher, requireAdmin, exports, saveBl
    if (request===generation) status.textContent = error.message;
   }
  };
- async function exportSelected(format) {
+ async function exportSelected(format,siteId) {
   if (!selected||exporting) return;
   const snapshot = selected;
   const values = {
    "nippo.v2.data":JSON.stringify(snapshot.data),
    "nippo.v15.myEmployee":snapshot.user.display_name,
-   "nippo.v13.wordPageHeaders":"{}"
+   "nippo.v13.wordPageHeaders":JSON.stringify(snapshot.submitted?snapshot.wordPages:{})
   };
   exporting = true;
   try {
@@ -120,7 +151,7 @@ export function setupAdminReports({actor, fetcher, requireAdmin, exports, saveBl
      return saveBlob(blob,name);
     }
    });
-   if (format==="word") await report.word(null);
+   if (format==="word") await report.word(snapshot.submitted?"archived":null,siteId);
    else await report.excel();
   } catch(error) {
    alert("帳票を出力できません："+error.message);

@@ -55,10 +55,16 @@ export function legacyAppAssets() {
  <button type="button" class="btn alt" id="legacyBackupCommit" disabled>確認したデータを追加する</button></details>
  <h3>バックアップを復元</h3>`);
 
+ markup=markup.replace("提出済み物件を保管","選択した物件を提出済みにする")
+  .replace("保管先の締め月（20日締め）","提出月（20日締め）")
+  .replace("保管した締め月","提出月").replace("保管済み物件</h2>","提出済み物件</h2>")
+  .replace("提出が済んだ物件に「提出済み」を付けると、まとめて月別保管できます。保管しても作業記録は削除されません。","提出月を選び、対象物件にチェックを入れて提出してください。")
+  .replace("この月は保管した月の分類です。作業日やExcel月報の集計期間は変わりません。","提出月に、選択した物件の全作業履歴をまとめます。Excel月報は作業日で集計します。");
  markup = replace(markup, /<h2>出力<\/h2>/, `<h2>出力</h2>
  <details id="adminReports" class="note" hidden>
   <summary>管理者・社員別日報</summary>
   <label for="reportEmployee">社員</label><select id="reportEmployee" disabled></select>
+  <label for="reportMode">表示対象</label><select id="reportMode"><option value="monthly">月別日報・月報</option><option value="submitted">提出済み終了物件</option></select>
   <label for="reportMonth">20日締めの月</label><input type="month" id="reportMonth">
   <button class="btn alt" type="button" id="reportLoad" disabled>日報を表示</button>
   <p id="reportStatus" role="status">社員一覧を読み込みます。</p>
@@ -66,7 +72,7 @@ export function legacyAppAssets() {
    <button class="btn alt" type="button" id="reportWord" disabled>選択月のWord日報</button>
    <button class="btn alt" type="button" id="reportExcel" disabled>選択月のExcel月報</button>
   </div>
-  <p class="muted">Wordのページ番号と日付は選択月の記録から作成します。</p>
+  <p class="muted" id="reportWordHint">Wordのページ番号と日付は選択月の記録から作成します。</p>
   <div id="reportRows"></div>
  </details>`);
 
@@ -117,6 +123,12 @@ export function legacyAppAssets() {
  markup=markup.replace(settings,sortedSettings);
  const scoped = source => replace(source.replace(/window\.localStorage/g, "localStorage"), /'use strict';/, "'use strict';const localStorage=window.nippoPreview.storage;");
  ui = scoped(ui);
+ ui = ui.replace("提出済み（チェックすると上の保管ボタンが有効）","提出する")
+  .replace("提出済みにしました':'未提出に戻しました","提出対象に選びました':'選択を解除しました")
+  .replace("この物件だけ復元","提出を取り消す")
+  .replace("保管月を選択","提出月を選択")
+  .replace("物件を保管しました","物件を提出済みにしました");
+
  ui = replace(ui, /const employeeSelect=\$\('myEmployee'\);for[^\n]+?;\$\('registerNewSite'\)\.addEventListener\('click',\(\)=>\{[\s\S]*?\n\}\);/,
   `if(!employees.includes(myEmployee()))employees.push(myEmployee());`);
  ui = replace(ui, /\$\('registerNewSite'\)\.classList\.toggle\('hidden',v!=='__new'\);/, "");
