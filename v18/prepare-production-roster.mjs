@@ -18,7 +18,7 @@ const issued = await Promise.all(productionRoster.map(async ({login,employee,rol
  const password=randomBytes(12).toString("base64url");
  const hash=await hashPassword(password);
  const values=[randomUUID(),login,employee,hash,role,0,1,now,now];
- return {login,credential:{employee,login,password},tuple:"("+values.map(quote).join(",")+")"};
+ return {login,credential:{employee,login,password,note:"社員IDの大文字・小文字は区別しません。パスワードの大文字・小文字は区別します。"},tuple:"("+values.map(quote).join(",")+")"};
 }));
 // A duplicate login aborts the whole statement. Do not hand off a code that
 // was generated for an account the statement did not create.
