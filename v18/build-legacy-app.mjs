@@ -6,6 +6,17 @@ function replace(source, pattern, replacement) {
  return source.replace(pattern, () => replacement);
 }
 
+const siteIdMigration = /function migrateSiteIds\(data,oldPageMeta\)\{[\s\S]*?(?=\nfunction migrateStoredIds)/;
+export function legacySiteIdConverter() {
+ const original=read("index.html").match(siteIdMigration)?.[0];
+ if(!original)throw Error("Legacy site ID converter is missing");
+ return original
+   .replace("data,oldPageMeta","data,oldPageMeta,idForName=newSiteId")
+   .replaceAll("site.id=newSiteId()","site.id=idForName(site.name)")
+   .replaceAll("id:newSiteId(),name:r.site","id:idForName(r.site),name:r.site")
+   .replaceAll("added.id=newSiteId()","added.id=idForName(r.site)");
+}
+
 export function legacyAppAssets() {
  const html = read("index.html");
  const parts = html.match(/^([\s\S]+)<script>([\s\S]+?)<\/script>(?:<script src="[^"]+"><\/script>)+<\/body><\/html>\s*$/);
@@ -82,12 +93,7 @@ export function legacyAppAssets() {
  db=restored.data;DATA_LOAD_ERROR=false;
  snapshotAfterWrite();historyAfterRestore();renderSelect();renderLists();updateMonth();toast('復元できました')`);
 
- ui = replace(ui, /function migrateSiteIds\(data,oldPageMeta\)\{[\s\S]*?(?=\nfunction migrateStoredIds)/,
-  ui.match(/function migrateSiteIds\(data,oldPageMeta\)\{[\s\S]*?(?=\nfunction migrateStoredIds)/)[0]
-   .replace("data,oldPageMeta","data,oldPageMeta,idForName=newSiteId")
-   .replaceAll("site.id=newSiteId()","site.id=idForName(site.name)")
-   .replaceAll("id:newSiteId(),name:r.site","id:idForName(r.site),name:r.site")
-   .replaceAll("added.id=newSiteId()","added.id=idForName(r.site)"));
+ ui = replace(ui, siteIdMigration, legacySiteIdConverter());
  ui += `\nwindow.nippoPreview.setupMigration({
   storage:localStorage,employee:myEmployee(),migrateSiteIds,beforeSave:snapshotBeforeWrite,
   onSaved:data=>{db={sites:data.sites,records:data.records};snapshotAfterWrite();historyAfterRestore();
