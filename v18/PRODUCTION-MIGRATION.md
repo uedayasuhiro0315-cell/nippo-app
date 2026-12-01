@@ -66,6 +66,14 @@ Node.js 24の環境で `node v18/test-production-cutover.mjs` を実行すると
 - 計測は書き込み643ms、再実行535ms、照合478ms、Time Travel復元と復元後の照合1319ms。復元後に事前データとアカウント設定が一致し、一時D1も削除された。
 - この予行ではWeb公開や実データの取り込みを行わない。本番用の書き込み経路と初回ログインのアクセス範囲を、最終バックアップの回収前に確認する。ファイル回収、目視確認、社員への案内に必要な時間は計測の対象外。
 
+## 本番用Workerの組み立てと公開順序
+
+- `node v18/build-production-worker.mjs 保存先` で、本番用のWorker、ログイン画面、空DBのスキーマ、設定を生成する。保存先は未作成のディレクトリを指定する。ビルドとGitHub ActionsのテストはCloudflareに配信しない。
+- 新しい `nippo-cloud-api-prod` と `nippo-cloud-db-prod` の組み合わせを確認する。作成・スキーマの適用や配信に先立って運用担当者の承認を得る。`schema.sql` は新しい本番DBだけに適用する。
+- Workerには実際に作成した本番D1のUUIDを `DB` としてバインドし、`NIPPO_RELEASE_READY` は `no` で開始する。公開用ルートを開く前に、Worker自身をCloudflare Accessで保護する。
+- 社員本人のメールアドレスを共有チャットやGitHubに置かず、Accessの許可リストに直接入力する。アクセス制限とDBの接続確認のあとに、`NIPPO_RELEASE_READY=yes` で受入試験を行う。
+- 開始許可前のアカウントを停止のまま用意し、取り込みと照合が済んだ後に有効化する。本番の日報データを開発環境へ転送しない。
+
 ## 本番書き込みの事前照合と初回ログイン
 
 - 本番D1の予定名は `nippo-cloud-db-prod`。本番Workerには、そのDBのUUIDをバインドする。開発版のWorker・D1とは別にする。
