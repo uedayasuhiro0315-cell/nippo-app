@@ -9,6 +9,7 @@ const status = document.getElementById("v18-storage-status");
 const app = document.querySelector("main");
 const navigation = document.querySelector(".appTop");
 const refresh = document.getElementById("v18-login");
+const logout = document.getElementById("v18-logout");
 
 async function session() {
  const response = await fetch("/auth/me", {cache:"no-store"});
@@ -60,6 +61,7 @@ async function start() {
    clearReports?.();
    active = false;
    controller.abort();
+   logout.hidden = true;
    app.hidden = true;
    navigation.hidden = true;
    release();
@@ -155,6 +157,30 @@ async function start() {
      }
     });
    }
+   logout.onclick = async () => {
+    const waiting = store.read().pending.length;
+    const pendingNote = waiting ? "送信待ちの"+waiting+"件はこの端末に残ります。\n" : "";
+    if (!confirm(pendingNote+"入力途中の内容は保存されません。ログアウトしますか？")) return;
+    logout.disabled = true;
+    try {
+     guard();
+     const current = await session();
+     guard();
+     if (current?.id===user.id) {
+      const response = await fetcher("/auth/logout",{method:"POST",cache:"no-store",credentials:"same-origin"});
+      if (!response.ok||(await response.json()).ok!==true) throw Error("ログアウトできませんでした。");
+     }
+     // Keep the account envelope and its durable sync queue for the next login.
+     try { window.localStorage.removeItem("nippo-v18-test-offline-user"); } catch {}
+     close();
+     location.replace("/?next=/app-preview/");
+    } catch {
+     if (active) alert("ログアウトを確認できませんでした。通信を確認し、もう一度お試しください。");
+    } finally {
+     logout.disabled = false;
+    }
+   };
+   logout.hidden = false;
    updateStatus();
    navigation.hidden = false;
    app.hidden = false;
