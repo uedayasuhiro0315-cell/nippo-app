@@ -1,0 +1,103 @@
+name: Prepare empty v18 production resources
+on:
+  push:
+    branches: [dev/v18-cloud-sync]
+    paths: [.github/workflows/prepare-v18-production.yml]
+permissions:
+  contents: read
+concurrency:
+  group: nippo-v18-production-preparation
+  cancel-in-progress: false
+jobs:
+  prepare:
+    if: github.ref == 'refs/heads/dev/v18-cloud-sync'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Prepare new production resources with public URLs disabled
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          out=$(mktemp -d)
+          trap 'rm -rf "$out"' EXIT
+          node v18/build-production-worker.mjs "$out/release"
+          node --check "$out/release/worker.mjs"
+          RELEASE_DIR="$out/release" node --input-type=module <<'JS'
+          import assert from "node:assert/strict";
+          import {readFileSync} from "node:fs";
+          import {join} from "node:path";
+          const dir=process.env.RELEASE_DIR;
+          assert.match(process.env.CF_ACCOUNT??"",/^[a-fA-F0-9]{32}$/);
+          assert.ok(process.env.CF_TOKEN,"Cloudflare credentials missing");
+          const root="https://api.cloudflare.com/client/v4/accounts/"+process.env.CF_ACCOUNT;
+          const authorization="Bearer "+process.env.CF_TOKEN;
+          const dbName="nippo-cloud-db-prod", workerName="nippo-cloud-api-prod";
+          const workerPath="/workers/scripts/"+workerName;
+          const settings=JSON.parse(readFileSync(join(dir,"release-settings.json"),"utf8"));
+          assert.equal(settings.worker,workerName);
+          assert.equal(settings.database,dbName);
+          assert.equal(settings.initialReleaseReady,"no");
+          async function api(path,{method="GET",json,form,missing=false}={}){
+           const response=await fetch(root+path,{method,
+            headers:{Authorization:authorization,...(json?{"Content-Type":"application/json"}:{})},
+            ...(json?{body:JSON.stringify(json)}:form?{body:form}:{}),signal:AbortSignal.timeout(45000)});
+           const result=await response.json();
+           if(missing&&response.status===404&&result.errors?.some(e=>Number(e.code)===10007))return null;
+           if(!response.ok||!result.success)throw Error(method+" "+path.split("?")[0]+": HTTP "+response.status+"; "+(result.errors??[]).map(e=>e.code).join(","));
+           return result.result;
+          }
+          // Refuse to overwrite any already-existing resource of either name.
+          assert.equal(await api(workerPath+"/settings",{missing:true}),null,"Production Worker already exists");
+          const listed=await api("/d1/database?name="+encodeURIComponent(dbName));
+          assert.ok(Array.isArray(listed)&&!listed.some(db=>db.name===dbName),"Production D1 already exists");
+          const db=await api("/d1/database",{method:"POST",json:{name:dbName}});
+          assert.equal(db.name,dbName);
+          assert.match(db.uuid,/^[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}$/);
+          const dbPath="/d1/database/"+db.uuid;
+          const identity=await api(dbPath);
+          assert.equal(identity.uuid,db.uuid);
+          assert.equal(identity.name,dbName);
+          async function query(sql){
+           const rows=await api(dbPath+"/query",{method:"POST",json:{sql}});
+           assert.ok(Array.isArray(rows)&&rows.length&&rows.every(row=>row.success));
+           return rows;
+          }
+          const verifyEmpty=async()=>{
+           const statement="SELECT (SELECT count(*) FROM v18_users) AS users, (SELECT count(*) FROM v18_sessions) AS sessions, (SELECT count(*) FROM v18_app_items) AS reports, (SELECT count(*) FROM v18_preview_specs) AS specifications";
+           const [result]=await query(statement);
+           assert.deepEqual(result.results,[{users:0,sessions:0,reports:0,specifications:0}]);
+          };
+          assert.equal((await query("SELECT name FROM sqlite_master WHERE name LIKE 'v18_%'"))[0].results.length,0);
+          await query(readFileSync(join(dir,"schema.sql"),"utf8"));
+          await verifyEmpty();
+          console.log("New production D1 schema created and verified empty.");
+          assert.equal(await api(workerPath+"/settings",{missing:true}),null,"Production Worker already exists");
+          const form=new FormData();
+          const metadata={main_module:"worker.mjs",compatibility_date:"2026-11-30",bindings:[
+           {type:"d1",name:"DB",id:db.uuid},{type:"plain_text",name:"NIPPO_RELEASE_READY",text:"no"}
+          ]};
+          form.append("metadata",new Blob([JSON.stringify(metadata)],{type:"application/json"}),"metadata.json");
+          for(const file of ["worker.mjs","core.mjs","auth-core.mjs","sync-api.mjs","app-sync-api.mjs","preview-specs.mjs"]){
+           form.append(file,new Blob([readFileSync(join(dir,file))],{type:"application/javascript+module"}),file);
+          }
+          await api(workerPath,{method:"PUT",form});
+          await api(workerPath+"/subdomain",{method:"POST",json:{enabled:false,previews_enabled:false}});
+          const urls=await api(workerPath+"/subdomain");
+          assert.equal(urls.enabled,false);
+          assert.equal(urls.previews_enabled,false);
+          const deployed=await api(workerPath+"/settings");
+          const binding=deployed.bindings.find(x=>x.name==="DB");
+          assert.equal(binding?.type,"d1");
+          assert.equal(binding.id??binding.database_id,db.uuid);
+          const guard=deployed.bindings.find(x=>x.name==="NIPPO_RELEASE_READY");
+          assert.equal(guard?.type,"plain_text");
+          assert.equal(guard.text,"no");
+          await verifyEmpty();
+          console.log("New Worker bound to the empty production D1. Release lock and disabled public and preview URLs verified.");
+          JS
