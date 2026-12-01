@@ -74,6 +74,8 @@ Node.js 24の環境で `node v18/test-production-cutover.mjs` を実行すると
 - 社員本人のメールアドレスを共有チャットやGitHubに置かず、Accessの許可リストに直接入力する。アクセス制限とDBの接続確認のあとに、`NIPPO_RELEASE_READY=yes` で受入試験を行う。
 - 開始許可前のアカウントを停止のまま用意し、取り込みと照合が済んだ後に有効化する。本番の日報データを開発環境へ転送しない。
 
+2026-12-02の[準備実行](https://github.com/uedayasuhiro0315-cell/nippo-app/actions/runs/46688199906)で、専用の本番WorkerとD1を新規作成した。DBの社員・セッション・日報・開発用仕様書が0件、DBのバインドが一致、公開・プレビューURLが無効、公開ロックが `no` の状態を確認した。次に実施するのは、社員メールを使ったAccessの設定と受入試験。
+
 ## 本番書き込みの事前照合と初回ログイン
 
 - 本番D1の予定名は `nippo-cloud-db-prod`。本番Workerには、そのDBのUUIDをバインドする。開発版のWorker・D1とは別にする。
