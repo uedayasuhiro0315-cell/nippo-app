@@ -55,6 +55,8 @@ export function legacyAppAssets() {
  <button type="button" class="btn alt" id="legacyBackupCommit" disabled>確認したデータを追加する</button></details>
  <h3>バックアップを復元</h3>`);
 
+ markup=replace(markup, /(?=<button[^>]* id="archiveSelected")/,
+  '<button type="button" class="btn alt" id="selectAllClosed" disabled>全選択</button>');
  markup=markup.replace("提出済み物件を保管","選択した物件を提出済みにする")
   .replace("保管先の締め月（20日締め）","提出月（20日締め）")
   .replace("保管した締め月","提出月").replace("保管済み物件</h2>","提出済み物件</h2>")
@@ -123,6 +125,17 @@ export function legacyAppAssets() {
  markup=markup.replace(settings,sortedSettings);
  const scoped = source => replace(source.replace(/window\.localStorage/g, "localStorage"), /'use strict';/, "'use strict';const localStorage=window.nippoPreview.storage;");
  ui = scoped(ui);
+ ui=replace(ui, /\$\('archiveSelected'\)\.onclick=archiveSelected;/,
+  `$('archiveSelected').onclick=archiveSelected;
+ $('selectAllClosed').onclick=()=>{
+  const closed=db.sites.filter(site=>site.status==='closed');
+  const selected=closed.filter(site=>!site.submitted);
+  if(!selected.length)return;
+  for(const site of selected)site.submitted=true;
+  persist();renderLists();
+ };`);
+ ui=replace(ui, /function renderArchive\(\)\{/, "function renderArchive(){$('selectAllClosed').disabled=!db.sites.some(site=>site.status==='closed'&&!site.submitted);");
+
  ui = ui.replace("提出済み（チェックすると上の保管ボタンが有効）","提出する")
   .replace("提出済みにしました':'未提出に戻しました","提出対象に選びました':'選択を解除しました")
   .replace("この物件だけ復元","提出を取り消す")
