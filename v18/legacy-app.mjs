@@ -132,7 +132,7 @@ async function start() {
      rejectSession();
      return;
     }
-    if (error instanceof TypeError || error.name==="TimeoutError") connected = false;
+    if (error instanceof TypeError || error.name==="TimeoutError") onOffline();
     else problem = "同期を完了できませんでした";
    } finally {
     syncing = false;
@@ -140,8 +140,13 @@ async function start() {
    }
   }
   const sendPending = () => { void sync(); };
+  function notifySpecAccess() {
+   if (window.nippoPreview) window.dispatchEvent(new Event("nippo-spec-access"));
+  }
   function onOffline() {
+   const changed = connected;
    connected = false;
+   if (changed) notifySpecAccess();
    updateStatus();
   }
   async function revalidate() {
@@ -158,10 +163,12 @@ async function start() {
      rejectSession();
      return;
     }
+    const reconnected = !connected;
     offlineOnly = false;
     renewOfflineAccess();
     offlineButton.hidden = false;
     connected = navigator.onLine;
+    if (reconnected&&connected) notifySpecAccess();
     updateStatus();
     sendPending();
    } catch {
@@ -198,7 +205,7 @@ async function start() {
     name, (...args) => { guard(); return action(...args); }
    ]));
    Object.defineProperty(window, "nippoPreview", {
-    value:Object.freeze({storage:Object.freeze(guarded), owner:user.id, isAdmin:!offlineStart&&user.role==="admin", specFetch:fetcher, setupMigration:setupLegacyMigration, testAccount:["testadmin","testuser","testuser2"].includes(user.login_id)})
+    value:Object.freeze({storage:Object.freeze(guarded), owner:user.id, get isAdmin(){return active&&connected&&!offlineOnly&&user.role==="admin";}, specFetch:fetcher, setupMigration:setupLegacyMigration, testAccount:["testadmin","testuser","testuser2"].includes(user.login_id)})
    });
    await loadScript("./legacy-ui.js");
    guard();

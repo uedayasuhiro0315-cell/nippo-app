@@ -163,13 +163,15 @@ export function legacyAppAssets() {
   .replaceAll("employee.value!=='岡田'","!window.nippoPreview.isAdmin");
  shared = replace(shared, / const guidance=[^]*? let busy=false;/,
   ` const guidance=document.createElement('p');
- guidance.textContent='開発環境です。登録にはテスト用の仕様書番号と物件名を使ってください。';
+ guidance.textContent='この開発画面では、ここで追加した仕様書を削除できます。既存の共有仕様書は閲覧用です。';
  const exportBtn=document.createElement('button');
  exportBtn.type='button';exportBtn.className='btn alt';exportBtn.textContent='テスト用仕様書を追加';
  const cloud=document.createElement('details');
- const heading=document.createElement('summary');heading.textContent='開発用に登録した仕様書（管理者専用）';
+ const heading=document.createElement('summary');heading.textContent='開発用仕様書の削除';
  const cloudList=document.createElement('div');cloud.append(heading,cloudList);
- box.prepend(guidance,exportBtn,cloud);
+ const devControls=document.createElement('div');
+ devControls.append(guidance,exportBtn,cloud);
+ note.append(devControls);
  const devAPI="/preview-specifications";
  let busy=false;`);
  shared = replace(shared, /    const token=prompt\('管理者用の秘密キーを入力してください'\);if\(!token\)return;\n/, "");
@@ -177,6 +179,15 @@ export function legacyAppAssets() {
   `     const result=await devRequest("DELETE",{no:item.no,name:item.name});
      alert(result.deleted?'開発用の共有一覧から削除しました。':'すでに削除されています。');
      await syncMaster();`);
+ shared = replace(shared, /  box\.classList\.toggle\('hidden',!ok\);/,
+  "  box.classList.toggle('hidden',!ok);devControls.hidden=!ok;");
+ shared = replace(shared, / employee\.addEventListener\('change',syncAccess\);syncAccess\(\);/,
+  ` window.addEventListener("nippo-spec-access",()=>{
+  syncAccess();
+  if(window.nippoPreview.isAdmin)void syncMaster();
+ });
+ syncAccess();`);
+ shared = replace(shared, /del.textContent='クラウドから削除'/, "del.textContent='開発用共有から削除'");
  shared = replace(shared, / exportBtn.onclick=async\(\)=>\{[^]*?(?= let lastTimestamp)/,
   ` async function addSpecs(items){
   if(!window.nippoPreview.isAdmin||busy)throw Error("現在は登録できません。");
