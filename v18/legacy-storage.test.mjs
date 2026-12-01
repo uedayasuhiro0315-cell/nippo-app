@@ -95,3 +95,64 @@ forgetOfflineAccess(secondDevice);
 assert.equal(secondDevice.getItem(offlineKey),null);
 assert.deepEqual(tabletStore.read().data,incoming);
 console.log("Combined migration, report and Word metadata sync, replay, isolation and offline-session regression passed");
+
+const {appSync}=await import("./app-sync-api.mjs");
+const {previewSpecs}=await import("./preview-specs.mjs");
+const {cloudTransport}=await import("./cloud-transport.mjs");
+const employee={id:"employee",role:"employee"};
+const admin={id:"admin",role:"admin"};
+const origin="https://preview.test";
+const forbiddenDB={prepare(){assert.fail("Denied request reached storage");}};
+const expectStatus=async(promise,status)=>{assert.equal((await promise).status,status);};
+const foreignRead=new Request(origin+"/preview-sync/items?owner=another");
+await expectStatus(appSync(foreignRead,forbiddenDB,null),401);
+await expectStatus(appSync(foreignRead,forbiddenDB,employee),403);
+await expectStatus(appSync(foreignRead,forbiddenDB,{...admin,must_change_password:1}),403);
+for(const deleted of [false,true]){
+ const foreignWrite=new Request(origin+"/preview-sync/item",{
+  method:"POST",headers:{Origin:origin,"Content-Type":"application/json"},
+  body:JSON.stringify({owner_id:"another",kind:"record",item_id:"r12",
+   operation_id:"op12",revision:1,deleted,...(deleted?{}:{payload:report})})
+ });
+ await expectStatus(appSync(foreignWrite,forbiddenDB,admin),403);
+}
+for(const method of ["POST","DELETE"]){
+ await expectStatus(previewSpecs(new Request(origin+"/preview-specifications",{method}),
+  forbiddenDB,employee,{json:(data,status)=>Response.json(data,{status})}),403);
+}
+const adminListDB={prepare(query){
+ assert.match(query,/owner_id=\?/);
+ return {bind(owner,namespace,preview,cursor){
+  assert.deepEqual([owner,namespace,preview,cursor],["another","preview:",1,""]);
+  return {async all(){return {results:[{kind:"record",item_id:"preview:r12",
+   revision:1,deleted:0,payload:JSON.stringify(report)}]};}};
+ }};
+}};
+const adminList=await appSync(foreignRead,adminListDB,admin);
+assert.equal(adminList.status,200);
+const listed=await adminList.json();
+assert.equal(listed.items[0].item_id,"r12");
+assert.deepEqual(listed.items[0].payload,report);
+
+phone.setItem(main,JSON.stringify({sites:incoming.sites,records:[{...report,work:"端末の編集"}]}));
+const unchanged=phoneStore.read();
+const wrongSession=cloudTransport(async path=>{
+ assert.equal(path,"/auth/me");
+ return Response.json({user:{id:"another"}});
+},{prefix:"/preview-sync"});
+await assert.rejects(synchronize(phoneStore,wrongSession),/Account mismatch/);
+assert.deepEqual(phoneStore.read(),unchanged);
+
+const cloudRecord={kind:"record",item_id:report.id,revision:2,deleted:false,
+ payload:{...report,work:"別端末の編集"}};
+const conflictTransport={...transport,
+ async send(){throw Object.assign(Error("conflict"),{status:409,code:"conflict"});},
+ async list(){return [cloudRecord];}
+};
+const held=await synchronize(phoneStore,conflictTransport);
+assert.equal(held.rejected.length,1);
+assert.equal(phoneStore.read().pending[0].held,true);
+assert.equal(phoneStore.read().data.records[0].work,"端末の編集");
+assert.equal(cloudRecord.payload.work,"別端末の編集");
+assert.equal(phoneStore.next(),null);
+console.log("Cross-account authorization, session switching and safe conflict hold passed");
