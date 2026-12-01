@@ -1,3 +1,4 @@
+import {offlineKey,readOfflineAccess,rememberOfflineAccess,forgetOfflineAccess,prepareOfflineShell} from "./offline-access.mjs";
 import {accountStore} from "./account-store.mjs";
 import {cloudTransport,synchronize} from "./cloud-transport.mjs";
 import {legacyStorage} from "./legacy-storage.mjs";
@@ -11,6 +12,7 @@ const app = document.querySelector("main");
 const navigation = document.querySelector(".appTop");
 const refresh = document.getElementById("v18-login");
 const logout = document.getElementById("v18-logout");
+const offlineButton = document.getElementById("v18-offline");
 
 async function session(fetcher=fetch) {
  const response = await fetcher("/auth/me", {cache:"no-store",signal:AbortSignal.timeout(8000)});
@@ -30,25 +32,47 @@ function loadScript(src) {
 }
 
 async function start() {
- if (!navigator.onLine) {
-  status.textContent = "オフラインです。日報画面を開くには、通信を復旧してから再読み込みしてください。";
-  return;
- }
- const user = await session();
+ const local = window.localStorage;
+ const offlineStart = !navigator.onLine;
+ const user = offlineStart ? readOfflineAccess(local) : await session();
  if (!user || user.must_change_password) {
+  if (offlineStart) {
+   status.textContent = "オフライン起動の準備期限が切れています。通信を復旧して開き直してください。";
+   return;
+  }
+  forgetOfflineAccess(local);
   location.replace("/?next=/app-preview/");
   return;
  }
+ const previous = readOfflineAccess(local);
+ if (previous && previous.id!==user.id) forgetOfflineAccess(local);
  if (!navigator.locks) throw Error("このブラウザーでは安全に保存するためのロックを利用できません。");
  await navigator.locks.request("nippo-v18-legacy-app:" + user.id, {ifAvailable:true}, async lock => {
   if (!lock) throw Error("同じ社員の日報が別のタブで開いています。閉じてから再読み込みしてください。");
-  const current = await session();
-  if (current?.id !== user.id || current.must_change_password) throw Error("再ログインしてください。");
+  const current = offlineStart ? readOfflineAccess(local) : await session();
+  if (current?.id !== user.id || current.role!==user.role || current.must_change_password) {
+   forgetOfflineAccess(local);
+   throw Error("再ログインしてください。");
+  }
+  let offlineOnly = offlineStart;
+  const canOpenOffline = () => {
+   const access=readOfflineAccess(local);
+   return access?.id===user.id&&access.role===user.role;
+  };
+  function forgetOwnOfflineAccess() {
+   if (canOpenOffline()) forgetOfflineAccess(local);
+  }
+  function renewOfflineAccess() {
+   if (canOpenOffline()) {
+    try{rememberOfflineAccess(local,user);}catch{}
+   }
+  }
+  if (!offlineOnly) renewOfflineAccess();
 
   let active = true;
   const controller = new AbortController();
   const guard = () => {
-   if (!active) throw Error("画面を再読み込みしてログインしてください。");
+   if (!active||(offlineOnly&&!canOpenOffline())) throw Error("通信を復旧して再ログインしてください。");
   };
   // Isolate the real UI trial from the existing integration fixture data.
   const storage = {
@@ -68,6 +92,7 @@ async function start() {
    active = false;
    controller.abort();
    logout.hidden = true;
+   offlineButton.hidden = true;
    app.hidden = true;
    navigation.hidden = true;
    release();
@@ -79,14 +104,16 @@ async function start() {
    ...options, signal:AbortSignal.any([controller.signal,AbortSignal.timeout(8000)])
   });
   const transport = cloudTransport(fetcher,{prefix:"/preview-sync"});
-  let connected = navigator.onLine, syncing = false, problem = "";
+  let connected = !offlineStart&&navigator.onLine, syncing = false, problem = "";
   let verifying = false;
   function rejectSession() {
+   forgetOwnOfflineAccess();
    close();
    status.textContent = "ログイン状態が変更されました。日報画面を開き直してください。";
   }
   function updateStatus() {
    if (!active) return;
+   offlineButton.textContent = canOpenOffline()?"オフライン起動を解除":"オフライン起動を準備";
    const {pending} = store.read();
    const held = pending.filter(op => op.held).length;
    status.textContent = user.display_name + " ／ " + (!connected?"オフライン・端末保存":syncing?"同期中":problem||"端末保存") +
@@ -118,7 +145,11 @@ async function start() {
    updateStatus();
   }
   async function revalidate() {
-   if (!active||verifying||!navigator.onLine) return;
+   if (!active||verifying) return;
+   if (!navigator.onLine) {
+    if (offlineOnly&&!canOpenOffline()) rejectSession();
+    return;
+   }
    verifying = true;
    try {
     const current = await session(fetcher);
@@ -127,6 +158,9 @@ async function start() {
      rejectSession();
      return;
     }
+    offlineOnly = false;
+    renewOfflineAccess();
+    offlineButton.hidden = false;
     connected = navigator.onLine;
     updateStatus();
     sendPending();
@@ -146,6 +180,10 @@ async function start() {
     event.preventDefault();
    }
   });
+  const offAccessChanged = event => {
+   if ((event.key===offlineKey||event.key===null)&&offlineOnly&&!canOpenOffline()) rejectSession();
+  };
+  window.addEventListener("storage",offAccessChanged);
   window.addEventListener("offline",onOffline);
   window.addEventListener("online",revalidate);
   document.addEventListener("visibilitychange",revalidate);
@@ -160,7 +198,7 @@ async function start() {
     name, (...args) => { guard(); return action(...args); }
    ]));
    Object.defineProperty(window, "nippoPreview", {
-    value:Object.freeze({storage:Object.freeze(guarded), owner:user.id, isAdmin:user.role==="admin", specFetch:fetcher, setupMigration:setupLegacyMigration, testAccount:["testadmin","testuser","testuser2"].includes(user.login_id)})
+    value:Object.freeze({storage:Object.freeze(guarded), owner:user.id, isAdmin:!offlineStart&&user.role==="admin", specFetch:fetcher, setupMigration:setupLegacyMigration, testAccount:["testadmin","testuser","testuser2"].includes(user.login_id)})
    });
    await loadScript("./legacy-ui.js");
    guard();
@@ -170,7 +208,7 @@ async function start() {
    await loadScript("./import-v9.js");
    await loadScript("./rich-work.js");
    guard();
-   if (user.role==="admin") {
+   if (!offlineStart&&user.role==="admin") {
     clearUsers = setupAdminUsers(fetcher);
     clearReports = setupAdminReports({
      actor:user.id,fetcher,exports:window.nippoReportExports,saveBlob:window.nippoSaveBlob,
@@ -204,6 +242,7 @@ async function start() {
       if (!response.ok||(await response.json()).ok!==true) throw Error("ログアウトできませんでした。");
      }
      // Keep the account envelope and its durable sync queue for the next login.
+     forgetOwnOfflineAccess();
      try { window.localStorage.removeItem("nippo-v18-test-offline-user"); } catch {}
      close();
      location.replace("/?next=/app-preview/");
@@ -211,6 +250,31 @@ async function start() {
      if (active) alert("ログアウトを確認できませんでした。通信を確認し、もう一度お試しください。");
     } finally {
      logout.disabled = false;
+    }
+   };
+   offlineButton.hidden = offlineOnly;
+   offlineButton.onclick = async () => {
+    if (canOpenOffline()) {
+     forgetOfflineAccess(local);
+     updateStatus();
+     return;
+    }
+    if (!connected) { alert("準備には通信接続が必要です。"); return; }
+    if (!confirm("この端末で、最後のオンライン認証から24時間以内はオフライン起動できます。共用端末では有効にしないでください。準備しますか？")) return;
+    offlineButton.disabled = true;
+    try {
+     await prepareOfflineShell();
+     guard();
+     const latest=await session(fetcher);
+     guard();
+     if (latest?.id!==user.id||latest.role!==user.role||latest.must_change_password) { rejectSession(); return; }
+     rememberOfflineAccess(local,user);
+     updateStatus();
+     alert("オフライン起動を準備しました。");
+    } catch(error) {
+     if (active) alert(error.message);
+    } finally {
+     offlineButton.disabled = false;
     }
    };
    logout.hidden = false;
@@ -221,6 +285,7 @@ async function start() {
   } finally {
    close();
    clearInterval(retry);
+   window.removeEventListener("storage",offAccessChanged);
    window.removeEventListener("offline",onOffline);
    window.removeEventListener("online",revalidate);
    document.removeEventListener("visibilitychange", revalidate);

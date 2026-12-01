@@ -42,6 +42,8 @@ jobs:
           node --check v18/legacy-migration.mjs
           node --check v18/legacy-migration-ui.mjs
           node --check v18/sw.js
+          node --check v18/preview-sw.js
+          node --check v18/offline-access.mjs
           node --check v18/worker.mjs
           node --check v18/auth-core.mjs
           dir=$(mktemp -d)
@@ -52,6 +54,7 @@ jobs:
           node --input-type=module -e 'import fs from "node:fs"; new Function(fs.readFileSync("v18/login.html","utf8").match(/<script>([\s\S]*)<\/script>/)[1]);'
           node --input-type=module <<'JS' > "$dir/worker.mjs"
           import fs from "node:fs";
+          import {createHash} from "node:crypto";
           import {legacyAppAssets} from "./v18/build-legacy-app.mjs";
           const html=fs.readFileSync("v18/login.html","utf8");
           const sw=fs.readFileSync("v18/sw.js","utf8");
@@ -59,7 +62,12 @@ jobs:
           const assets=Object.fromEntries(["app-bridge.mjs","account-store.mjs","legacy-adapter.mjs","word-pages.mjs","cloud-transport.mjs"].map(n=>["/integration/"+n,fs.readFileSync("v18/"+n,"utf8")]));
           const integration=fs.readFileSync("v18/integration.html","utf8");
           console.log(worker);
-          console.log("const previewAssets="+JSON.stringify(legacyAppAssets())+";");
+          const previewAssets=legacyAppAssets();
+          const assetsVersion=createHash("sha256").update(JSON.stringify(previewAssets)).digest("hex").slice(0,16);
+          const publicPaths=Object.entries(previewAssets).filter(([,asset])=>!asset[2]).map(([path])=>"/app-preview/"+path);
+          const previewSW='const CACHE='+JSON.stringify("nippo-preview-shell:"+assetsVersion)+';const ASSETS='+JSON.stringify(publicPaths)+';\n'+fs.readFileSync("v18/preview-sw.js","utf8");
+          previewAssets["preview-sw.js"]=["text/javascript",previewSW];
+          console.log("const previewAssets="+JSON.stringify(previewAssets)+";");
           console.log(`function preview(req,path){
             if(req.method!=="GET"||!path.startsWith("/app-preview/"))return;
             const asset=Object.hasOwn(previewAssets,path.slice(13))&&previewAssets[path.slice(13)];
