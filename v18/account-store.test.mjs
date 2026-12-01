@@ -72,3 +72,33 @@ a.save(pageData);const pageOp=a.next();assert.equal(pageOp.kind,"word_page");
 a.acknowledge(pageOp.operation_id,{ok:true,revision:1});
 a.receive([{kind:"word_page",item_id:"s1_1",revision:2,deleted:0,payload:{key:"s1::1",date:"2026-12-01",ids:["r1"]}}]);
 assert.equal(a.read().data.wordPages["s1::1"].date,"2026-12-01");
+
+const deletedStore=accountStore(storage,"deleted");
+deletedStore.save(data);
+for(let op=deletedStore.next();op;op=deletedStore.next()){
+ deletedStore.acknowledge(op.operation_id,{ok:true,revision:1});
+}
+const withoutRecord={sites:data.sites,records:[]};
+deletedStore.save(withoutRecord);
+deletedStore.save(data); // An unsent deletion can still be undone.
+assert.deepEqual(deletedStore.read().data,data);
+deletedStore.save(withoutRecord);
+const deletion=deletedStore.next();
+assert.equal(deletion.deleted,true);
+const beforeRestore=deletedStore.read();
+assert.throws(()=>deletedStore.save(data),/Deleted ID cannot be reused/);
+assert.deepEqual(deletedStore.read(),beforeRestore);
+assert.deepEqual(deletedStore.next(),deletion);
+
+// Recover a stale queued restoration created by an earlier app build.
+const stale={...beforeRestore,pending:[{kind:"record",item_id:"r1",owner_id:"deleted",
+ revision:2,operation_id:"stale",sent:true,deleted:false,payload:data.records[0]}],data};
+storage.setItem("nippo.v18.dev.account:deleted",JSON.stringify(stale));
+const tombstone={kind:"record",item_id:"r1",revision:2,deleted:true,payload:{}};
+deletedStore.resolveRejected("stale",tombstone,"hold");
+assert.equal(deletedStore.read().pending[0].held,true);
+assert.deepEqual(deletedStore.read().data,data);
+deletedStore.resolveRejected("stale",tombstone,"remote");
+assert.deepEqual(deletedStore.read().data.records,[]);
+assert.equal(deletedStore.next(),null);
+console.log("Confirmed deletion protects pending work and permits safe conflict hold");
