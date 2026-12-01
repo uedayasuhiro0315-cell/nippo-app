@@ -102,3 +102,25 @@ deletedStore.resolveRejected("stale",tombstone,"remote");
 assert.deepEqual(deletedStore.read().data.records,[]);
 assert.equal(deletedStore.next(),null);
 console.log("Confirmed deletion protects pending work and permits safe conflict hold");
+
+const wordStore=accountStore(storage,"word-restore");
+function ackWord(op){wordStore.acknowledge(op.operation_id,{ok:true,revision:op.revision+1});}
+wordStore.save(pageData);
+for(let op;(op=wordStore.next());)ackWord(op);
+wordStore.save({...pageData,wordPages:{}});
+const removePage=wordStore.next();
+assert.equal(removePage.deleted,true);
+wordStore.save(pageData);
+ackWord(removePage);
+const restorePage=wordStore.next();
+assert.equal(restorePage.revision,2);
+assert.equal(restorePage.deleted,false);
+const newerDeletion={kind:"word_page",item_id:restorePage.item_id,revision:3,deleted:true,payload:{}};
+wordStore.resolveRejected(restorePage.operation_id,newerDeletion,"hold");
+wordStore.resolveRejected(restorePage.operation_id,newerDeletion,"local");
+const retriedPage=wordStore.next();
+assert.equal(retriedPage.revision,3);
+assert.equal(retriedPage.deleted,false);
+ackWord(retriedPage);
+assert.deepEqual(wordStore.read().data.wordPages,pageData.wordPages);
+assert.equal(wordStore.next(),null);

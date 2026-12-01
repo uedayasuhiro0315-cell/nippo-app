@@ -35,6 +35,7 @@ export async function appSync(req,db,user){
     b.operation_id=namespace+b.operation_id;
   }
   const table="v18_app_items";
+  const liveRow=b.kind==="word_page"&&!b.deleted?"":" AND deleted=0";
   const payload=JSON.stringify(b.deleted?{}:b.payload),now=Date.now();
   let result;
   if(b.operation_id!==undefined){
@@ -44,7 +45,7 @@ export async function appSync(req,db,user){
     if(prior)return prior.request_hash===hash?reply(JSON.parse(prior.result_json)):reply({error:"operation_id_reused"},409);
     if(b.revision===0&&b.deleted)return reply({error:"bad_request"},400);
     const guard="NOT EXISTS(SELECT 1 FROM v18_app_operations WHERE owner_id=? AND operation_id=?)";
-    const mutation=b.revision===0?db.prepare("INSERT INTO "+table+"(owner_id,kind,item_id,payload,revision,deleted,updated_at) SELECT ?,?,?,?,1,0,? WHERE "+guard+" ON CONFLICT(owner_id,kind,item_id) DO NOTHING").bind(user.id,b.kind,b.item_id,payload,now,user.id,b.operation_id):db.prepare("UPDATE "+table+" SET payload=?,revision=revision+1,deleted=?,updated_at=? WHERE owner_id=? AND kind=? AND item_id=? AND revision=? AND deleted=0 AND "+guard).bind(payload,b.deleted?1:0,now,user.id,b.kind,b.item_id,b.revision,user.id,b.operation_id);
+    const mutation=b.revision===0?db.prepare("INSERT INTO "+table+"(owner_id,kind,item_id,payload,revision,deleted,updated_at) SELECT ?,?,?,?,1,0,? WHERE "+guard+" ON CONFLICT(owner_id,kind,item_id) DO NOTHING").bind(user.id,b.kind,b.item_id,payload,now,user.id,b.operation_id):db.prepare("UPDATE "+table+" SET payload=?,revision=revision+1,deleted=?,updated_at=? WHERE owner_id=? AND kind=? AND item_id=? AND revision=?"+liveRow+" AND "+guard).bind(payload,b.deleted?1:0,now,user.id,b.kind,b.item_id,b.revision,user.id,b.operation_id);
     const saved=JSON.stringify({ok:true,revision:b.revision+1});
     await db.batch([mutation,db.prepare("INSERT INTO v18_app_operations(owner_id,operation_id,request_hash,result_json,created_at) SELECT ?,?,?,?,? WHERE changes()=1 ON CONFLICT(owner_id,operation_id) DO NOTHING").bind(user.id,b.operation_id,hash,saved,now)]);
     const op=await db.prepare("SELECT request_hash,result_json FROM v18_app_operations WHERE owner_id=? AND operation_id=?").bind(user.id,b.operation_id).first();
@@ -55,7 +56,7 @@ export async function appSync(req,db,user){
     if(b.deleted)return reply({error:"bad_request"},400);
     result=await db.prepare("INSERT INTO "+table+"(owner_id,kind,item_id,payload,revision,deleted,updated_at) VALUES(?,?,?,?,1,0,?) ON CONFLICT(owner_id,kind,item_id) DO NOTHING").bind(user.id,b.kind,b.item_id,payload,now).run();
   }else{
-    result=await db.prepare("UPDATE "+table+" SET payload=?,revision=revision+1,deleted=?,updated_at=? WHERE owner_id=? AND kind=? AND item_id=? AND revision=? AND deleted=0").bind(payload,b.deleted?1:0,now,user.id,b.kind,b.item_id,b.revision).run();
+    result=await db.prepare("UPDATE "+table+" SET payload=?,revision=revision+1,deleted=?,updated_at=? WHERE owner_id=? AND kind=? AND item_id=? AND revision=?"+liveRow).bind(payload,b.deleted?1:0,now,user.id,b.kind,b.item_id,b.revision).run();
   }
   if(result.meta.changes!==1)return reply({error:"conflict"},409);
   return reply({ok:true,revision:b.revision+1});

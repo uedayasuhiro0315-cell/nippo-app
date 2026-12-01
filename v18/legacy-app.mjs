@@ -215,7 +215,7 @@ async function start() {
       "\n\nクラウド\n"+(!remote.deleted?JSON.stringify(remote.payload,null,2):"削除済み");
      const choose=choice=>()=>inspectConflict({id:op.operation_id,stamp,choice});
      const keep=conflictButton("端末版を送信",choose("local"));
-     keep.disabled=Boolean(remote.deleted&&local);
+     keep.disabled=Boolean(remote.deleted&&local&&op.kind!=="word_page");
      conflictDialog.replaceChildren(heading,note,compare,keep,
       conflictButton("クラウド版を使う",choose("remote")),
       conflictButton("保留のまま閉じる",()=>conflictDialog.close()));

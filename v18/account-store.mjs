@@ -22,7 +22,7 @@ export function accountStore(storage,owner){
    const same=x=>x.kind===change.kind&&x.item_id===change.item_id;
    const queued=s.pending.filter(same);const last=queued.at(-1);
    const prior=s.base.find(same);
-   if(!change.deleted&&(prior?.deleted||queued.some(op=>op.sent&&op.deleted)))throw Error("Deleted ID cannot be reused");
+   if(change.kind!=="word_page"&&!change.deleted&&(prior?.deleted||queued.some(op=>op.sent&&op.deleted)))throw Error("Deleted ID cannot be reused");
    if(last&&!last.sent){
     if(change.deleted&&last.revision===0){s.pending=s.pending.filter(x=>x.operation_id!==last.operation_id);continue;}
     Object.assign(last,change,{operation_id:crypto.randomUUID()});if(change.deleted)delete last.payload;
@@ -63,12 +63,12 @@ export function accountStore(storage,owner){
   if(choice==="hold"){op.held=true;write(s);return;}
   if(!["remote","local"].includes(choice))throw Error("Invalid choice");
   const pages=op.kind==="word_page";const rows=pages?null:s.data[op.kind==="site"?"sites":"records"],local=pages?allItems(s.data).get("word_page:"+op.item_id)?.payload:rows.find(x=>x.id===op.item_id);
-  if(choice==="local"&&deleted&&local)throw Error("Deleted remote item requires a new ID");
+  if(choice==="local"&&deleted&&local&&!pages)throw Error("Deleted remote item requires a new ID");
   s.pending=s.pending.filter(x=>!same(x));
   s.base=s.base.filter(x=>!same(x));s.base.push({kind:op.kind,item_id:op.item_id,revision:remote.revision,deleted,payload:deleted?{}:clone(remote.payload)});
   if(choice==="remote"&&pages){s.data.wordPages??={};if(local)delete s.data.wordPages[local.key];if(!deleted){const {key,date,ids}=remote.payload;s.data.wordPages[key]={date,ids};}}
   else if(choice==="remote"){const i=rows.findIndex(x=>x.id===op.item_id);if(i>=0)rows.splice(i,1);if(!deleted)rows.push(clone(remote.payload));}
-  else if(!deleted){s.pending.push({kind:op.kind,item_id:op.item_id,owner_id:owner,revision:remote.revision,operation_id:crypto.randomUUID(),deleted:!local,...(local?{payload:clone(local)}:{})});}
+  else if(!deleted||(pages&&local)){s.pending.push({kind:op.kind,item_id:op.item_id,owner_id:owner,revision:remote.revision,operation_id:crypto.randomUUID(),deleted:!local,...(local?{payload:clone(local)}:{})});}
   allItems(s.data);write(s);
  }
  return {read,save,next,acknowledge,receive,resolveRejected};
