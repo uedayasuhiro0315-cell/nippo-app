@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>植田防災 日報アプリ</title>
+<style>
+body{font:16px system-ui;background:#f2f5f8;color:#182333;margin:0}
+main{max-width:420px;margin:7vh auto;padding:24px}
+section{background:white;padding:24px;border-radius:16px}
+label{display:block;margin:12px 0 6px}
+input,button{box-sizing:border-box;width:100%;font:inherit;padding:12px;border:1px solid #aab5c2;border-radius:8px}
+button{background:#235b9d;color:white;border:0;margin-top:14px}
+</style>
+<main><h1>植田防災 日報アプリ</h1><section>
+<form id="login">
+ <h2>ログイン</h2>
+ <label for="loginId">社員ID</label><input id="loginId" autocomplete="username" autocapitalize="none" maxlength="64" required>
+ <label for="password">パスワード</label><input id="password" type="password" autocomplete="current-password" maxlength="128" required>
+ <button>ログイン</button>
+</form>
+<form id="change" hidden>
+ <h2>初回パスワード変更</h2>
+ <label for="current">現在のパスワード</label><input id="current" type="password" autocomplete="current-password" maxlength="128" required>
+ <label for="next">新しいパスワード</label><input id="next" type="password" autocomplete="new-password" maxlength="128" required>
+ <button>変更する</button><button id="logout" type="button">ログアウト</button>
+</form>
+<p id="message" role="status"></p>
+</section></main>
+<script>
+const byId=id=>document.getElementById(id);
+const login=byId("login"),change=byId("change"),message=byId("message");
+const errors={choose_different_password:"初期パスワードとは異なるパスワードを設定してください。",invalid_credentials:"社員IDまたはパスワードが違います。",try_later:"しばらく待ってから再試行してください。",unauthorized:"もう一度ログインしてください。"};
+async function auth(path,data){
+ const response=await fetch("/auth/"+path,{cache:"no-store",credentials:"same-origin",...(data?{
+  method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)
+ }:{})});
+ if(path==="me"&&response.status===401)return null;
+ const result=await response.json();
+ if(!response.ok)throw Error(errors[result.error]||"認証の処理を完了できませんでした。");
+ return result;
+}
+let busy=false;
+async function run(fn){
+ if(busy)return;
+ busy=true;message.textContent="";
+ const buttons=document.querySelectorAll("button");
+ buttons.forEach(button=>button.disabled=true);
+ try{await fn();}catch(error){message.textContent=error.message;}
+ finally{busy=false;buttons.forEach(button=>button.disabled=false);}
+}
+function show(user){
+ if(user&&!user.must_change_password){location.replace("/app-preview/");return;}
+ login.hidden=Boolean(user);change.hidden=!user;
+}
+function clearOffline(){
+ try{localStorage.removeItem("nippo.v18.preview.offline");}catch{}
+}
+login.onsubmit=event=>{
+ event.preventDefault();
+ return run(async()=>{
+  try{const result=await auth("login",{login_id:byId("loginId").value,password:byId("password").value});clearOffline();show(result.user);}
+  finally{byId("password").value="";}
+ });
+};
+change.onsubmit=event=>{
+ event.preventDefault();
+ return run(async()=>{
+  try{
+   if(byId("next").value===byId("current").value)throw Error("初期パスワードとは異なるパスワードを設定してください。");
+   await auth("password",{current_password:byId("current").value,new_password:byId("next").value});
+   clearOffline();show(null);message.textContent="変更しました。新しいパスワードでログインしてください。";
+  }finally{change.reset();}
+ });
+};
+byId("logout").onclick=()=>run(async()=>{await auth("logout",{});clearOffline();change.reset();show(null);});
+run(async()=>show((await auth("me"))?.user));
+</script>
+</html>
