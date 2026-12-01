@@ -86,7 +86,17 @@ async function start() {
   let release;
   const lifetime = new Promise(resolve => { release = resolve; });
   let clearReports, clearUsers;
+  const review = document.createElement("button");
+  review.type = "button";
+  review.className = "btn alt";
+  review.textContent = "同期の競合を確認";
+  review.hidden = true;
+  status.parentNode.append(review);
+  const conflictDialog = document.createElement("dialog");
+  document.body.append(conflictDialog);
   const close = () => {
+   if (conflictDialog.open) conflictDialog.close();
+   review.hidden = true;
    clearReports?.();
    clearUsers?.();
    active = false;
@@ -116,6 +126,8 @@ async function start() {
    offlineButton.textContent = canOpenOffline()?"オフライン起動を解除":"オフライン起動を準備";
    const {pending} = store.read();
    const held = pending.filter(op => op.held).length;
+   review.hidden = !held || app.hidden;
+   review.disabled = !connected || syncing;
    status.textContent = user.display_name + " ／ " + (!connected?"オフライン・端末保存":syncing?"同期中":problem||"端末保存") +
     "・送信待ち " + pending.length + "件" + (held?"（競合保留 "+held+"件）":"");
   }
@@ -140,6 +152,79 @@ async function start() {
    }
   }
   const sendPending = () => { void sync(); };
+  function conflictPayload(data, op) {
+   if (op.kind==="word_page") {
+    return Object.entries(data.wordPages??{}).find(([key])=>key.replace("::","_")===op.item_id)?.[1];
+   }
+   return data[op.kind==="site"?"sites":"records"].find(item=>item.id===op.item_id);
+  }
+  function conflictButton(label,action) {
+   const button=document.createElement("button");
+   button.type="button";
+   button.className="btn alt";
+   button.textContent=label;
+   button.onclick=action;
+   return button;
+  }
+  async function inspectConflict(selection) {
+   if (!active || syncing || !connected || !navigator.onLine) return;
+   const state=store.read();
+   const op=state.pending.find(item=>item.held&&(!selection||item.operation_id===selection.id));
+   if (!op) return;
+   let replay=false;
+   syncing=true;
+   updateStatus();
+   try {
+    await transport.verify(user.id);
+    const rows=await transport.list();
+    await transport.verify(user.id);
+    guard();
+    if (selection&&!conflictDialog.open) return;
+    const latest=store.read();
+    const remote=rows.find(item=>item.kind===op.kind&&item.item_id===op.item_id);
+    if (!remote) throw Error("クラウド側の記録を確認できませんでした。");
+    const local=conflictPayload(latest.data,op);
+    const stamp=JSON.stringify({remote,local});
+    if (selection&&selection.stamp===stamp) {
+     store.resolveRejected(op.operation_id,remote,selection.choice);
+     conflictDialog.close();
+     if (selection.choice==="remote") {
+      close();
+      location.reload();
+      return;
+     }
+     replay=true;
+    } else {
+     const heading=document.createElement("h2");
+     heading.textContent="同期の競合";
+     const note=document.createElement("p");
+     note.textContent=selection?"内容が変わりました。もう一度確認してください。":
+      "端末とクラウドの内容を確認してください。クラウド版を使うと画面を再読み込みします。入力途中の内容は先に保存してください。";
+     const label={site:"物件",record:"日報",word_page:"Wordページ"}[op.kind];
+     const compare=document.createElement("pre");
+     compare.style.whiteSpace="pre-wrap";
+     compare.textContent=label+"（"+op.item_id+"）\n\n端末\n"+(local?JSON.stringify(local,null,2):"削除済み")+
+      "\n\nクラウド\n"+(!remote.deleted?JSON.stringify(remote.payload,null,2):"削除済み");
+     const choose=choice=>()=>inspectConflict({id:op.operation_id,stamp,choice});
+     const keep=conflictButton("端末版を送信",choose("local"));
+     keep.disabled=Boolean(remote.deleted&&local);
+     conflictDialog.replaceChildren(heading,note,compare,keep,
+      conflictButton("クラウド版を使う",choose("remote")),
+      conflictButton("保留のまま閉じる",()=>conflictDialog.close()));
+     if (!conflictDialog.open) conflictDialog.showModal();
+    }
+   } catch(error) {
+    if (active) {
+     if (error.status===401||error.status===403||error.code==="account_mismatch") rejectSession();
+     else alert("競合を処理できませんでした。端末の保存済みデータは保持されています。\n"+error.message);
+    }
+   } finally {
+    syncing=false;
+    updateStatus();
+   }
+   if (replay) sendPending();
+  }
+  review.onclick=()=>inspectConflict();
   function notifySpecAccess() {
    if (window.nippoPreview) window.dispatchEvent(new Event("nippo-spec-access"));
   }
@@ -285,9 +370,9 @@ async function start() {
     }
    };
    logout.hidden = false;
-   updateStatus();
    navigation.hidden = false;
    app.hidden = false;
+   updateStatus();
    await lifetime;
   } finally {
    close();
