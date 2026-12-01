@@ -7,7 +7,7 @@ export function cloudTransport(fetcher=fetch,{prefix='/sync',owner=null}={}){
   return data;
  }
  return {
-  async verify(owner){const data=await request("/auth/me");const user=data.user;if(!user||user.id!==owner||user.must_change_password)throw Error("Account mismatch");},
+  async verify(owner){const data=await request("/auth/me");const user=data.user;if(!user||user.id!==owner||user.must_change_password)throw Object.assign(Error("Account mismatch"),{code:"account_mismatch"});},
   send(op){return request(prefix+"/item",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(op)});},
   async list(){
    const items=[],seen=new Set();let cursor=null;
