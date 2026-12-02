@@ -300,7 +300,7 @@ async function start() {
     name, (...args) => { guard(); return action(...args); }
    ]));
    Object.defineProperty(window, "nippoPreview", {
-    value:Object.freeze({storage:Object.freeze(guarded), owner:user.id, get isAdmin(){return active&&connected&&!offlineOnly&&user.role==="admin";}, specFetch:fetcher, setupMigration:setupLegacyMigration, testAccount:["testadmin","testuser","testuser2"].includes(user.login_id)})
+    value:Object.freeze({storage:Object.freeze(guarded), owner:user.id, get isAdmin(){return active&&connected&&!offlineOnly&&user.role==="admin";}, specFetch:fetcher, setupMigration:setupLegacyMigration})
    });
    await loadScript("./legacy-ui.js");
    guard();
@@ -323,7 +323,7 @@ async function start() {
     packageStatus.textContent = "帳票を作成しています。";
     try {
      const {data} = store.read();
-     const account = {data,wordPages:data.wordPages??{},employee:user.display_name,testAccount:window.nippoPreview.testAccount};
+     const account = {data,wordPages:data.wordPages??{},employee:user.display_name};
      const result = await exportReportPackage({
       exports:window.nippoReportExports,month,accounts:[account],Zip:window.JSZip,
       saveBlob(blob,name) { guard(); return window.nippoSaveBlob(blob,name); }

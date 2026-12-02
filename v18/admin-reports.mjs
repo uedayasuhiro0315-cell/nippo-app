@@ -1,8 +1,6 @@
 import {cloudTransport} from "./cloud-transport.mjs";
 import {confirmReportPackage,exportReport,exportReportPackage,reportMonthValid,reportPackageMessage} from "./report-package.mjs";
 
-const testLogins = new Set(["testadmin","testuser","testuser2"]);
-
 export function setupAdminReports({actor, fetcher, requireAdmin, exports, saveBlob}) {
  const element = id => document.getElementById(id);
  const panel = element("adminReports"), picker = element("reportEmployee");
@@ -98,7 +96,7 @@ export function setupAdminReports({actor, fetcher, requireAdmin, exports, saveBl
  async function loadAccount(user) {
   const items = (await cloudTransport(fetcher,{prefix:"/preview-sync",owner:user.id}).list()).filter(item=>!item.deleted);
   return {
-   employee:user.display_name, login:user.login_id, testAccount:testLogins.has(user.login_id),
+   employee:user.display_name, login:user.login_id,
    data:{
     sites:items.filter(item=>item.kind==="site").map(item=>item.payload),
     records:items.filter(item=>item.kind==="record").map(item=>item.payload)

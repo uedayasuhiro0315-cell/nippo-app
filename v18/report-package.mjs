@@ -31,7 +31,7 @@ export async function exportReport({exports,month,account,kind,saveBlob,packageM
  };
  const exporter = exports.createExporter({
   storage:{getItem:key=>values[key]??null},
-  getMonth:()=>month, saveBlob, testAccount:account.testAccount, readOnly:true, packageMode
+  getMonth:()=>month, saveBlob, readOnly:true, packageMode
  });
  if (kind==="excel") await exporter.excel();
  else await exporter.word(kind==="closed"?"archived":"active");

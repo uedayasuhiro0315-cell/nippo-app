@@ -17,7 +17,7 @@ export function legacySiteIdConverter() {
    .replaceAll("added.id=newSiteId()","added.id=idForName(r.site)");
 }
 
-export function legacyAppAssets() {
+export function legacyAppAssets({allowTestWorksheet=true}={}) {
  const html = read("index.html");
  const parts = html.match(/^([\s\S]+)<script>([\s\S]+?)<\/script>(?:<script src="[^"]+"><\/script>)+<\/body><\/html>\s*$/);
  if (!parts) throw Error("Legacy app script layout changed");
@@ -347,8 +347,11 @@ function entrySpecNorm`);
   "if(!Object.hasOwn(STAFF_PROFILES,me))return {employee:me,fullName:me,company:'植田防災'};");
  exporter = replace(exporter, /const employee=selectedStaffProfile\(\)\.employee;\n  const conf=MONTHLY_SHEETS\.find\(s=>s.employee===employee\);/,
   `const profile=selectedStaffProfile(), employee=profile.employee;
-  const templateEmployee=testAccount?'植田':employee;
+  const hasEmployeeSheet=MONTHLY_SHEETS.some(s=>s.employee===employee);
+  const templateEmployee=!hasEmployeeSheet&&${allowTestWorksheet}?'植田':employee;
   const conf=MONTHLY_SHEETS.find(s=>s.employee===templateEmployee);`);
+ exporter = replace(exporter, /if\(!conf\)throw Error\('社員設定を確認してください'\);/,
+  "if(!conf)throw Error('月報の雛形に「'+employee+'」の社員タブがありません。');");
  exporter = replace(exporter, /includes\(employee\)\)throw Error\('選択した社員のタブを確認できません'\)/,
   "includes(templateEmployee))throw Error('選択した社員のタブを確認できません')");
  exporter = replace(exporter, /STAFF_PROFILES\[employee\]\.fullName:STAFF_PROFILES\[employee\]\.company/,
@@ -380,7 +383,7 @@ function entrySpecNorm`);
  exporter = replace(exporter, /  showMonthlyBackupReminder\(\);/, "  if(!readOnly)showMonthlyBackupReminder();");
  exporter = replace(exporter, /document\.getElementById\('wordActive'\)\.onclick=[^\n]+/, "return {word,excel,period};");
  exporter = replace(exporter, /^\(function\(\)\{'use strict';/,
-  "function createExporter({storage:localStorage,getMonth,saveBlob,testAccount,readOnly=false,packageMode=false}){");
+  "function createExporter({storage:localStorage,getMonth,saveBlob,readOnly=false,packageMode=false}){");
  exporter = replace(exporter, /\}\)\(\);\s*window\.exportArchivedWord=\(siteName\)=>word\('archived',siteName\);/,
   `}`);
  exporter = `(() => {
@@ -389,8 +392,7 @@ function entrySpecNorm`);
  const exporter=createExporter({
   storage:window.nippoPreview.storage,
   getMonth:()=>document.getElementById('cutoff').value,
-  saveBlob:(blob,name)=>window.nippoSaveBlob(blob,name),
-  testAccount:window.nippoPreview.testAccount
+  saveBlob:(blob,name)=>window.nippoSaveBlob(blob,name)
  });
  document.getElementById('wordActive').onclick=()=>exporter.word('active').catch(e=>alert('Word出力エラー：'+e.message));
  document.getElementById('wordClosed').onclick=()=>showTab('closed');

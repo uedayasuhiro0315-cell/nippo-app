@@ -67,3 +67,22 @@ test("a failed monthly workbook leaves other reports available and marks the ZIP
   count:1,skipped:["植田の終了物件"],failed:["植田の月報（勤務記録が雛形の行数を超えています）"],saved:true
  });
 });
+
+test("new test employees use the preview workbook while production requires a named worksheet", async()=>{
+ const {legacyAppAssets} = await import("./build-legacy-app.mjs");
+ for (const allowTestWorksheet of [true,false]) {
+  const asset = legacyAppAssets({allowTestWorksheet})["export-v16.js"][1];
+  const storage = {getItem:key=>key==="nippo.v15.myEmployee"?"追加テスト社員":null};
+  const window = {JSZip:{},nippoPreview:{storage}};
+  const document = {getElementById:()=>({})};
+  const fetch = async path=>{
+   assert.equal(path,"./monthly-template.xlsx");
+   throw Error("fixture workbook requested");
+  };
+  new Function("window","document","fetch",asset)(window,document,fetch);
+  const exporter = window.nippoReportExports.createExporter({storage,packageMode:true});
+  await assert.rejects(exporter.excel(),allowTestWorksheet
+   ? /fixture workbook requested/
+   : /月報の雛形に「追加テスト社員」の社員タブがありません/);
+ }
+});

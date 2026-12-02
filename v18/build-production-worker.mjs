@@ -9,7 +9,7 @@ const out=process.argv[2];
 if(!out)throw Error("出力先を指定してください。");
 const dir=resolve(out);
 mkdirSync(dir,{mode:0o700});
-const files=legacyAppAssets();
+const files=legacyAppAssets({allowTestWorksheet:false});
 function patch(asset,pattern,text) {
  assert.match(files[asset][1],pattern);
  files[asset][1]=files[asset][1].replace(pattern,()=>text);
@@ -17,8 +17,6 @@ function patch(asset,pattern,text) {
 patch("",/Ver\.18\.0 開発版/,"Ver.18.0");
 patch("",/開発用日報 · 端末保存/,"植田防災");
 patch("",/開発環境ではテスト用のデータを使用してください。/,"");
-patch("legacy-app.mjs",/testAccount:\["testadmin","testuser","testuser2"\]\.includes\(user\.login_id\)/,"testAccount:false");
-patch("admin-reports.mjs",/const testLogins = new Set\(\[[^\]]+\]\);/,"const testLogins = new Set();");
 patch("shared-spec.js",/この開発画面では、ここで追加した仕様書を削除できます。既存の共有仕様書は閲覧用です。/,"この画面で追加した仕様書を削除できます。旧版の共有仕様書は閲覧できます。");
 files["shared-spec.js"][1]=files["shared-spec.js"][1]
  .replaceAll("テスト用","").replaceAll("開発用共有","共有一覧").replaceAll("開発用","登録済みの");
