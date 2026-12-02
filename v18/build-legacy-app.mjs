@@ -55,10 +55,10 @@ export function legacyAppAssets() {
  <button type="button" class="btn alt" id="legacyBackupCommit" disabled>確認したデータを追加する</button></details>
  <h3>バックアップを復元</h3>`);
 
- markup=replace(markup, /<h2>終了物件<\/h2>[^]*?(?=<div id="closedList">)/,
-  '<h2>終了物件</h2><p class="muted">終了した物件を提出月ごとに確認・出力できます。</p>');
+ markup=replace(markup, /<div class="card"><h2>終了物件<\/h2>[^]*?(?=<div id="closedList">)/,
+  '<div id="legacyClosedPanel" class="card" hidden><h3>提出月が未設定の旧版物件</h3>');
  markup=replace(markup, /<h2>保管済み物件<\/h2>[^]*?(?=<div id="archivedList">)/,
-  '<h3>提出月別の終了物件</h3><label for="archivedFilter">提出月</label><select id="archivedFilter"></select><button type="button" class="btn alt" id="wordSubmittedMonth" disabled>この提出月分をWord出力</button>');
+  '<h2>終了物件</h2><label for="archivedFilter">提出月</label><select id="archivedFilter"></select><button type="button" class="btn alt" id="wordSubmittedMonth" disabled>この提出月分をWord出力</button>');
  markup=replace(markup, /<button[^>]* id="wordClosed"[^>]*>[^<]*<\/button>/,
   '<button type="button" class="btn alt full" id="wordClosed">終了物件の月別Word出力を開く</button>');
  markup = replace(markup, /<h2>出力<\/h2>/, `<h2>出力</h2>
@@ -156,6 +156,7 @@ function submitClosedSite(site){
  ui=replace(ui, /const eligible=db.sites.filter[^;]+;\$\('archiveSelected'\)[^;]+;\$\('archiveReady'\)[^;]+;/, "");
  ui=replace(ui, /const selected=all.filter\(s=>archiveGroupMonth\(s\)===picker.value\);/,
   "const selected=all.filter(s=>archiveGroupMonth(s)===picker.value);$('wordSubmittedMonth').disabled=!selected.some(s=>siteRecords(s).length);");
+ ui=replace(ui, /function renderLists\(\)\{/, "function renderLists(){$('legacyClosedPanel').hidden=!db.sites.some(site=>site.status==='closed');");
  ui=replace(ui, /function restoreArchived\(s\)\{[^\n]+/, "function restoreArchived(s){setStatus(s,'active')}");
  ui=replace(ui, /else\{let label=el\('label',undefined,'muted'\);label.style.display='flex';label.style.gap='9px';[^]*?item.append\(label\)\}/,
   "else{acts.append(button('提出月を指定して終了',()=>submitClosedSite(s)));}");
