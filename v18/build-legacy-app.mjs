@@ -128,9 +128,30 @@ export function legacyAppAssets() {
  ui=replace(ui, /field\.after\(b\);/,
   "const wrap=document.createElement('div');wrap.className='nippo-clear-wrap';field.classList.add('nippo-clear-field');field.before(wrap);wrap.append(field,b);");
  ui = scoped(ui);
+ ui = replace(ui, /function renderPerson\(\)/, `const RETIRED_CONTACTS_KEY='nippo.v18.retiredContacts';
+ function retiredContacts(){
+  const value=safeObject(localStorage.getItem(RETIRED_CONTACTS_KEY),[]);
+  return new Set(Array.isArray(value)?value:[]);
+ }
+ function contactName(value){return typeof value==='string'?value.normalize('NFKC').trim():'';}
+ function contactNames(rows){
+  const retired=retiredContacts(),names=new Map();
+  for(const {person} of rows){
+   const key=contactName(person);
+   if(key&&!retired.has(key)&&!names.has(key))names.set(key,person.trim());
+  }
+  return [...names.values()].sort((a,b)=>a.localeCompare(b,'ja'));
+ }
+ function renderPerson()`);
  ui = replace(ui, /let people=\[\.\.\.new Set\(db\.sites\.map\(s=>s.person\)\.filter\(Boolean\)\)\];/,
-  `const people=[...new Set([...BUILTIN_OFFICIAL_MASTER,...OFFICIAL_MASTER,...db.sites,...db.records]
-   .map(row=>row.person).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ja'));`);
+  `const people=contactNames([...BUILTIN_OFFICIAL_MASTER,...OFFICIAL_MASTER,...db.sites,...db.records]);
+   const currentSite=db.sites.find(site=>site.id===v);
+   const currentRecord=db.records.find(row=>row.id===editing);
+   for(const name of [currentSite?.person,currentRecord?.person]){
+    if(name&&!people.includes(name))people.push(name);
+   }`);
+ ui = replace(ui, /if\(x.person\)\{const p=\$\('person'\);/,
+  "if(x.person&&!retiredContacts().has(contactName(x.person))){const p=$('person');");
  ui = replace(ui, /\$\('person'\)\.replaceChildren\(\.\.\.people/,
   "$('person').replaceChildren(option('担当者を選択',''),...people");
  ui = replace(ui, /\(\(people\.includes\(previous\)&&previous\)\|\|people\[0\]\|\|'__new'\)/,
@@ -329,8 +350,13 @@ function entrySpecNorm`);
  const heading=document.createElement('summary');heading.textContent='開発用仕様書の削除';
  const cloudList=document.createElement('div');cloud.append(heading,cloudList);
  const devControls=document.createElement('div');
- devControls.append(guidance,exportBtn,cloud);
+ const directory=document.createElement('details');
+ const directoryTitle=document.createElement('summary');directoryTitle.textContent='担当者名簿';
+ const directoryList=document.createElement('div');
+ directory.append(directoryTitle,directoryList);
+ devControls.append(guidance,exportBtn,cloud,directory);
  box.prepend(devControls);
+ const localStorage=window.nippoPreview.storage;
  const devAPI="/preview-specifications";
  let busy=false;`);
  shared = replace(shared, /    const token=prompt\('管理者用の秘密キーを入力してください'\);if\(!token\)return;\n/, "");
@@ -343,8 +369,10 @@ function entrySpecNorm`);
  shared = replace(shared, / employee\.addEventListener\('change',syncAccess\);syncAccess\(\);/,
   ` window.addEventListener("nippo-spec-access",()=>{
   syncAccess();
-  if(window.nippoPreview.isAdmin)void syncMaster();
+  if(navigator.onLine)void syncMaster();
  });
+ window.addEventListener("online",syncMaster);
+ document.addEventListener("visibilitychange",()=>{if(!document.hidden&&navigator.onLine)void syncMaster();});
  syncAccess();`);
  shared = replace(shared, /del.textContent='クラウドから削除'/, "del.textContent='開発用共有から削除'");
  shared = replace(shared, / exportBtn.onclick=async\(\)=>\{[^]*?(?= let lastTimestamp)/,
@@ -368,12 +396,17 @@ function entrySpecNorm`);
   if(OFFICIAL_MASTER.some(item=>masterKey(item.no,item.name)===masterKey(no,name))){
    alert("同じ番号・名称の仕様書が登録済みです。");return;
   }
-  try{const result=await addSpecs([{no,name}]);alert(result.added?"開発用の共有一覧に追加しました。":"この番号・名称は追加済みか、削除済みです。");}
+  const enteredPerson=prompt("担当者名（未設定の場合は空欄）","");
+  if(enteredPerson===null)return;
+  const person=enteredPerson.trim();
+  try{const result=await addSpecs([{no,name,person}]);alert(result.added?"開発用の共有一覧に追加しました。":"この番号・名称は追加済みか、削除済みです。");}
   catch(error){alert(error.message);}
  };
 `);
  shared = replace(shared, /   const response=await fetch\(API,\{cache:'no-store'\}\);[^]*?(?=   const beforeKeys)/,
   `   const development=await devRequest();
+   if(!Array.isArray(development.retiredContacts))throw Error("共有名簿を取得できませんでした。");
+   localStorage.setItem(RETIRED_CONTACTS_KEY,JSON.stringify(development.retiredContacts));
    let cleaned=[],deleted=[],baselineAvailable=true;
    try{
     const response=await fetch(API,{cache:'no-store',signal:AbortSignal.timeout(8000)});
@@ -393,7 +426,21 @@ function entrySpecNorm`);
 `);
  shared = replace(shared,/lastTimestamp=String\(payload.updatedAt\|\|''\);/,"lastTimestamp=String(development.updatedAt||'');");
  shared = replace(shared, /\.\.\.OFFICIAL_MASTER,\.\.\.cleaned\]/, "...OFFICIAL_MASTER,...cleaned,...development.items]");
- shared = replace(shared, /renderCloud\(cleaned\)/, "renderCloud(development.items)");
+ shared = replace(shared, /renderCloud\(cleaned\)/, `renderCloud(development.items);
+   directoryList.replaceChildren();
+   for(const name of contactNames([...BUILTIN_OFFICIAL_MASTER,...OFFICIAL_MASTER])){
+    const row=document.createElement('div');
+    const label=document.createElement('span');label.textContent=name;
+    const remove=document.createElement('button');remove.type='button';remove.className='btn alt';remove.textContent='名簿から外す';
+    remove.onclick=async()=>{
+     if(busy||!window.nippoPreview.isAdmin||!confirm('「'+name+'」を共有の担当者名簿から外しますか？'))return;
+     busy=true;syncAccess();
+     try{await devRequest("PATCH",{name:contactName(name)});await syncMaster();}
+     catch(error){alert(error.message);}
+     finally{busy=false;syncAccess();}
+    };
+    row.append(label,remove);directoryList.append(row);
+   }`);
  shared = replace(shared, /message.textContent='共有 '\+cleaned.length/,
   "message.textContent=(baselineAvailable?'既存共有 '+cleaned.length+'件':'既存共有は端末内のデータを使用')+'、開発用 '+development.items.length");
  const assets = {

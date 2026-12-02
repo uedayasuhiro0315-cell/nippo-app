@@ -21,9 +21,16 @@ export async function previewSpecs(request,db,user,{json,body,now}) {
    (row.deleted?deleted:items).push({no:row.no,name:row.name,person:row.person});
    updatedAt=Math.max(updatedAt,row.updated_at);
   }
-  return json({schema,items,deleted,updatedAt:updatedAt?new Date(updatedAt).toISOString():null});
+  const retired = await db.prepare("SELECT name FROM v18_retired_contacts ORDER BY name").all();
+  return json({schema,items,deleted,retiredContacts:retired.results.map(row=>row.name),updatedAt:updatedAt?new Date(updatedAt).toISOString():null});
  }
  if (user.role!=="admin") return json({error:"forbidden"},403);
+ if (request.method==="PATCH") {
+  const {name} = (await body(request))??{};
+  if(typeof name!=="string"||!name||name!==name.trim()||name.length>80)throw Error("bad_request");
+  await db.prepare("INSERT INTO v18_retired_contacts(name) VALUES(?) ON CONFLICT(name) DO NOTHING").bind(name.normalize("NFKC")).run();
+  return json({ok:true});
+ }
  if (request.method==="POST") {
   const {items} = await body(request,65536);
   if (!Array.isArray(items)||items.length<1||items.length>50) throw Error("bad_request");

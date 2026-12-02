@@ -30,7 +30,7 @@ jobs:
           [[ "$id" =~ ^[a-fA-F0-9-]{36}$ ]]
           schema=$(curl -fsS -H "Authorization: Bearer $CF_TOKEN" -H "Content-Type: application/json" --data '{"sql":"SELECT name FROM sqlite_master WHERE type=\u0027table\u0027 AND name IN (\u0027v18_app_items\u0027,\u0027v18_app_operations\u0027,\u0027v18_word_pages\u0027)"}' "$base/d1/database/$id/query")
           jq -e '.success == true and (.result[0].results | length == 3)' <<<"$schema" >/dev/null
-          spec_schema=$(jq -nc '{sql:"CREATE TABLE IF NOT EXISTS v18_preview_specs (no TEXT NOT NULL, name TEXT NOT NULL, person TEXT NOT NULL, deleted INTEGER NOT NULL CHECK(deleted IN (0,1)), updated_at INTEGER NOT NULL, PRIMARY KEY(no,name))"}')
+          spec_schema=$(jq -nc '{sql:"CREATE TABLE IF NOT EXISTS v18_preview_specs (no TEXT NOT NULL, name TEXT NOT NULL, person TEXT NOT NULL, deleted INTEGER NOT NULL CHECK(deleted IN (0,1)), updated_at INTEGER NOT NULL, PRIMARY KEY(no,name)); CREATE TABLE IF NOT EXISTS v18_retired_contacts (name TEXT PRIMARY KEY NOT NULL)"}')
           schema_result=$(curl -fsS -H "Authorization: Bearer $CF_TOKEN" -H "Content-Type: application/json" --data "$spec_schema" "$base/d1/database/$id/query")
           jq -e '.success == true and all(.result[]; .success == true)' <<<"$schema_result" >/dev/null
           node --check v18/preview-specs.mjs
@@ -50,7 +50,7 @@ jobs:
           trap 'rm -rf "$dir"' EXIT
           cp v18/preview-specs.mjs v18/auth-core.mjs v18/sync-api.mjs v18/app-sync-api.mjs "$dir/"
           node --check v18/sync-api.mjs
-          # Deploy the development preview with specification contacts in the report form.
+          # Deploy the development preview with shared contact directory management.
           node --input-type=module -e 'import fs from "node:fs"; new Function(fs.readFileSync("v18/login.html","utf8").match(/<script>([\s\S]*)<\/script>/)[1]);'
           node --input-type=module <<'JS' > "$dir/worker.mjs"
           import fs from "node:fs";
