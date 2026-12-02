@@ -61,3 +61,56 @@ export async function appSync(req,db,user){
   if(result.meta.changes!==1)return reply({error:"conflict"},409);
   return reply({ok:true,revision:b.revision+1});
 }
+
+// A completion refers to the exact set of live daily record revisions in the closing period.
+const monthSnapshot=`(SELECT json_group_array(json_array(id,revision)) FROM (
+ SELECT substr(item_id,9) AS id,revision FROM v18_app_items
+ WHERE owner_id=u.id AND kind='record' AND deleted=0 AND substr(item_id,1,8)='preview:'
+ AND json_extract(payload,'$.date') BETWEEN bounds.start_day AND bounds.end_day
+ ORDER BY item_id
+))`;
+const monthBounds="WITH bounds AS (SELECT ? AS month, ? AS start_day, ? AS end_day)";
+const monthRows=`SELECT u.id,u.display_name,c.completed_at,c.snapshot AS confirmed,${monthSnapshot} AS snapshot
+ FROM bounds CROSS JOIN v18_users u
+ LEFT JOIN v18_month_completions c ON c.owner_id=u.id AND c.month=bounds.month
+ WHERE u.active=1`;
+const monthState=row=>({
+ id:row.id, name:row.display_name, completedAt:row.completed_at,
+ state:row.confirmed===null?"waiting":row.confirmed===row.snapshot?"complete":"changed"
+});
+async function monthDigest(snapshot){
+ const bytes=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(snapshot));
+ return Array.from(new Uint8Array(bytes),byte=>byte.toString(16).padStart(2,"0")).join("");
+}
+
+export async function monthCompletion(req,db,user,{json,body,now}){
+ if(!user)return json({error:"unauthorized"},401);
+ if(user.must_change_password)return json({error:"password_change_required"},403);
+ const url=new URL(req.url),admin=url.pathname==="/admin/month-completion";
+ if(admin&&user.role!=="admin")return json({error:"forbidden"},403);
+ if(req.method!=="GET"&&(admin||req.method!=="POST"))return json({error:"not_found"},404);
+ const month=url.searchParams.get("month");
+ if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month??"")||month<"2019-01")return json({error:"bad_request"},400);
+ const [year,number]=month.split("-").map(Number);
+ const previous=number===1?(year-1)+"-12":year+"-"+String(number-1).padStart(2,"0");
+ const bounds=[month,previous+"-21",month+"-20"];
+ if(admin){
+  const {results}=await db.prepare(monthBounds+monthRows+" ORDER BY u.login_id").bind(...bounds).all();
+  return json({employees:results.map(monthState)});
+ }
+ const statement=db.prepare(monthBounds+monthRows+" AND u.id=?").bind(...bounds,user.id);
+ const row=await statement.first();
+ if(!row)return json({error:"forbidden"},403);
+ if(req.method==="GET")return json(monthState(row));
+ const input=await body(req);
+ if(!/^[a-f0-9]{64}$/.test(input?.snapshot??""))return json({error:"bad_request"},400);
+ if(input.snapshot!==await monthDigest(row.snapshot))return json({error:"snapshot_changed"},409);
+ // Compare again in the write statement so a concurrent sync cannot confirm a different snapshot.
+ const result=await db.prepare(monthBounds+`INSERT INTO v18_month_completions(owner_id,month,snapshot,completed_at)
+ SELECT u.id,bounds.month,?,? FROM bounds CROSS JOIN v18_users u
+ WHERE u.active=1 AND u.id=? AND ${monthSnapshot}=?
+ ON CONFLICT(owner_id,month) DO UPDATE SET snapshot=excluded.snapshot,completed_at=excluded.completed_at`)
+  .bind(...bounds,row.snapshot,now,user.id,row.snapshot).run();
+ if(result.meta.changes!==1)return json({error:"snapshot_changed"},409);
+ return json({state:"complete",completedAt:now});
+}

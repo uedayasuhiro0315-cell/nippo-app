@@ -61,12 +61,21 @@ export function legacyAppAssets() {
   '<h2>終了物件</h2><label for="archivedFilter">提出月</label><select id="archivedFilter"></select><button type="button" class="btn alt" id="wordSubmittedMonth" disabled>この提出月分をWord出力</button>');
  markup=replace(markup, /<button[^>]* id="wordClosed"[^>]*>[^<]*<\/button>/,
   '<button type="button" class="btn alt full" id="wordClosed">終了物件の月別Word出力を開く</button>');
+ markup = replace(markup, /<p class="muted" id="monthInfo"><\/p>/, `<p class="muted" id="monthInfo"></p>
+ <details class="note" id="monthCompletion">
+  <summary>月締めの入力確認</summary>
+  <p>上で選択した締め月の日報を確認してから押してください。作業がなかった月も確認できます。</p>
+  <p id="monthCompletionStatus" role="status"></p>
+  <button class="btn alt" type="button" id="monthComplete" disabled>今月分の入力完了</button>
+ </details>`);
  markup = replace(markup, /<h2>出力<\/h2>/, `<h2>出力</h2>
  <details id="adminReports" class="note" hidden>
   <summary>管理者・社員別日報</summary>
   <label for="reportEmployee">社員</label><select id="reportEmployee" disabled></select>
   <label for="reportMode">表示対象</label><select id="reportMode"><option value="monthly">月別日報・月報</option><option value="active">継続物件の月別日報</option><option value="submitted">提出済み終了物件</option></select>
   <label for="reportMonth">20日締めの月</label><input type="month" id="reportMonth">
+  <button class="btn alt" type="button" id="reportCompletionLoad">入力状況を更新</button>
+  <p id="reportCompletionStatus" role="status"></p><ul id="reportCompletionRows"></ul>
   <button class="btn alt" type="button" id="reportLoad" disabled>日報を表示</button>
   <p id="reportStatus" role="status">社員一覧を読み込みます。</p>
   <div class="actions">

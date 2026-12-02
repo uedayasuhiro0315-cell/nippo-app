@@ -9,7 +9,9 @@ export function setupAdminReports({actor, fetcher, requireAdmin, exports, saveBl
  const month = element("reportMonth"), load = element("reportLoad");
  const word = element("reportWord"), excel = element("reportExcel");
  const rows = element("reportRows"), status = element("reportStatus");
- let selected, users = [], generation = 0, exporting = false;
+ const completionLoad = element("reportCompletionLoad"), completionStatus = element("reportCompletionStatus");
+ const completionRows = element("reportCompletionRows");
+ let selected, users = [], generation = 0, exporting = false, completionGeneration = 0;
  month.value = element("cutoff").value;
 
  function clear() {
@@ -35,6 +37,39 @@ export function setupAdminReports({actor, fetcher, requireAdmin, exports, saveBl
    host.append(node);
   }
  }
+ function clearCompletion() {
+  completionGeneration++;
+  completionStatus.textContent = "";
+  completionRows.replaceChildren();
+ }
+ async function loadCompletion() {
+  clearCompletion();
+  const request = completionGeneration;
+  if (!panel.open) return;
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month.value)||month.value<"2019-01") {
+   completionStatus.textContent = "締め月を選択してください。";
+   return;
+  }
+  completionStatus.textContent = "入力状況を読み込んでいます。";
+  try {
+   const response = await fetcher("/admin/month-completion?month="+month.value,{cache:"no-store"});
+   if (!response.ok) throw Error("入力状況を取得できませんでした。");
+   const {employees} = await response.json();
+   await requireAdmin();
+   if (request!==completionGeneration||!panel.open) return;
+   const labels = {waiting:"確認待ち", complete:"入力完了", changed:"変更あり・再確認待ち"};
+   completionStatus.textContent = "入力完了 "+employees.filter(person=>person.state==="complete").length+" / "+employees.length+"人";
+   completionRows.replaceChildren(...employees.map(person=>{
+    const row = document.createElement("li");
+    row.textContent = person.name+" ／ "+labels[person.state];
+    return row;
+   }));
+  } catch(error) {
+   if (request===completionGeneration&&panel.open) completionStatus.textContent = error.message;
+  }
+ }
+ completionLoad.onclick = loadCompletion;
+ month.addEventListener("change",loadCompletion);
  picker.onchange = month.onchange = mode.onchange = () => {
   const submitted=mode.value==="submitted";
   excel.hidden=mode.value!=="monthly";
@@ -45,7 +80,9 @@ export function setupAdminReports({actor, fetcher, requireAdmin, exports, saveBl
  };
  panel.ontoggle = async () => {
   clear();
+  clearCompletion();
   if (!panel.open) return;
+  void loadCompletion();
   const request = generation;
   picker.disabled = month.disabled = load.disabled = true;
   status.textContent = "社員一覧を読み込んでいます。";
@@ -164,5 +201,5 @@ export function setupAdminReports({actor, fetcher, requireAdmin, exports, saveBl
  word.onclick = () => exportSelected("word");
  excel.onclick = () => exportSelected("excel");
  panel.hidden = false;
- return clear;
+ return () => { clear(); clearCompletion(); };
 }

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {randomUUID} from "node:crypto";
+import {createHash,randomUUID} from "node:crypto";
 import {readFileSync} from "node:fs";
 import {copyFile,mkdtemp,rm,writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
@@ -104,9 +104,50 @@ async function verifyAccounts(db,accounts) {
   const actual=rows.map(({kind,item_id,payload})=>({kind,item_id,payload})).sort(byKey);
   assert.deepEqual(actual,allItems(account.data).sort(byKey));
  }
+ await verifyMonthCompletion(db,sessions);
  const makino=db.prepare("SELECT id FROM v18_users WHERE login_id='Makino'").get().id;
  assert.equal((await sessions.get("Ueda")("/preview-sync/items?owner="+makino)).status,403);
  assert.equal((await sessions.get("Okada")("/preview-sync/items?owner="+makino)).status,200);
+}
+async function verifyMonthCompletion(db,sessions) {
+ const ueda=sessions.get("Ueda"), admin=sessions.get("Okada");
+ const own="/preview-sync/month-completion?month=2026-11";
+ const all="/admin/month-completion?month=2026-11";
+ const list=async()=> (await (await admin(all)).json()).employees;
+ const state=async()=> (await list()).find(row=>row.name==="植田").state;
+ const post=(path,snapshot)=>ueda(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({snapshot})});
+ const digest=pairs=>createHash("sha256").update(JSON.stringify(pairs)).digest("hex");
+ assert.equal((await ueda(all)).status,403);
+ assert.equal((await ueda("/preview-sync/month-completion?month=2026-13")).status,400);
+ assert.equal((await list()).length,5);
+ assert.equal(await state(),"waiting");
+
+ const items=await cloudTransport(ueda,{prefix:"/preview-sync"}).list();
+ const period=items.filter(row=>row.kind==="record"&&row.payload.date>="2026-10-21"&&row.payload.date<="2026-11-20");
+ const pairs=period.map(row=>[row.item_id,row.revision]).sort(([a],[b])=>a<b?-1:a>b?1:0);
+ assert.equal(period.length,100);
+ const snapshot=digest(pairs);
+ assert.equal((await post(own,"0".repeat(64))).status,409);
+ assert.equal((await post(own,snapshot)).status,200);
+ assert.equal((await (await ueda(own)).json()).state,"complete");
+ assert.equal(await state(),"complete");
+
+ const update=db.prepare("UPDATE v18_app_items SET revision=revision+1,deleted=? WHERE owner_id='owner-Ueda' AND kind='record' AND item_id=?");
+ const outside=items.find(row=>row.kind==="record"&&row.payload.date==="2026-11-21");
+ update.run(0,namespace+outside.item_id);
+ assert.equal(await state(),"complete");
+ const boundary=period.find(row=>row.payload.date==="2026-11-20");
+ update.run(0,namespace+boundary.item_id);
+ assert.equal(await state(),"changed");
+ assert.equal((await post(own,snapshot)).status,409);
+ pairs.find(([id])=>id===boundary.item_id)[1]++;
+ assert.equal((await post(own,digest(pairs))).status,200);
+ update.run(1,namespace+boundary.item_id);
+ assert.equal(await state(),"changed");
+
+ const empty="/preview-sync/month-completion?month=2027-01";
+ assert.equal((await post(empty,digest([]))).status,200);
+ assert.equal((await (await ueda(empty)).json()).state,"complete");
 }
 const byKey=(a,b)=>(a.kind+":"+a.item_id).localeCompare(b.kind+":"+b.item_id);
 
@@ -126,6 +167,8 @@ try{
  db=new DatabaseSync(current);
  db.exec(sqlSchema("init-v18-auth.yml"));
  db.exec(sqlSchema("init-v18-app.yml"));
+ db.exec(readFileSync(new URL("../.github/workflows/deploy-v18-auth.yml",import.meta.url),"utf8")
+  .match(/sql:"(CREATE TABLE IF NOT EXISTS v18_preview_specs[^"]+)"/)[1]);
  const passwordHash=await hashPassword(fakePassword);
  const insert=db.prepare("INSERT INTO v18_users VALUES (?,?,?,?,?,1,1,0,0)");
  for(const {login,employee,role} of productionRoster)insert.run("owner-"+login,login,employee,passwordHash,role);
