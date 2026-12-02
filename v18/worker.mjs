@@ -1,4 +1,4 @@
-import {previewSpecs} from "./preview-specs.mjs";
+import {personalContacts,previewSpecs} from "./preview-specs.mjs";
 import {appSync} from "./app-sync-api.mjs";
 import {sync} from "./sync-api.mjs";
 import {randomToken,tokenHash,hashPassword,verifyPassword,readSession,revokeSession} from "./auth-core.mjs";
@@ -47,9 +47,10 @@ export default {async fetch(req,env){
       return json({ok:true,user:{id:u.id,display_name:u.display_name,role:u.role,must_change_password:u.must_change_password}},200,{"Set-Cookie":cookie(token,ttl)});
     }
     const token=getToken(req);
-    if(path==="/preview-specifications"){
+    if(path==="/preview-specifications"||path==="/personal-contacts"){
       if(req.method!=="GET"&&req.headers.get("Origin")!==url.origin)return json({error:"forbidden"},403);
-      return await previewSpecs(req,db,await readSession(db,token,now),{json,body,now});
+      const handler=path==="/personal-contacts"?personalContacts:previewSpecs;
+      return await handler(req,db,await readSession(db,token,now),{json,body,now});
     }
     if(path==="/admin/set-active"&&req.method==="POST"){const actor=await readSession(db,token,now);if(!actor)return json({error:"unauthorized"},401);if(actor.role!=="admin"||actor.must_change_password)return json({error:"forbidden"},403);const b=await body(req);if(typeof b?.id!=="string"||typeof b.active!=="boolean")return json({error:"bad_request"},400);const target=await db.prepare("SELECT id FROM v18_users WHERE id=? AND role='employee'").bind(b.id).first();if(!target)return json({error:"not_found"},404);await db.batch([db.prepare("UPDATE v18_users SET active=?,updated_at=? WHERE id=? AND role='employee'").bind(b.active?1:0,now,target.id),db.prepare("DELETE FROM v18_sessions WHERE user_id=?").bind(target.id),db.prepare("INSERT INTO v18_auth_audit(id,actor_id,target_id,action,created_at) VALUES(?,?,?,?,?)").bind(crypto.randomUUID(),actor.id,target.id,b.active?"account_enabled":"account_disabled",now)]);return json({ok:true});}
     if(path==="/admin/reset-password"&&req.method==="POST"){const actor=await readSession(db,token,now);if(!actor)return json({error:"unauthorized"},401);if(actor.role!=="admin"||actor.must_change_password)return json({error:"forbidden"},403);const b=await body(req);if(typeof b?.id!=="string"||!validPassword(b.password))return json({error:"bad_request"},400);const target=await db.prepare("SELECT id FROM v18_users WHERE id=? AND role='employee'").bind(b.id).first();if(!target)return json({error:"not_found"},404);const hash=await hashPassword(b.password);await db.batch([db.prepare("UPDATE v18_users SET password_hash=?,must_change_password=1,updated_at=? WHERE id=? AND role='employee'").bind(hash,now,target.id),db.prepare("DELETE FROM v18_sessions WHERE user_id=?").bind(target.id),db.prepare("INSERT INTO v18_auth_audit(id,actor_id,target_id,action,created_at) VALUES(?,?,?,?,?)").bind(crypto.randomUUID(),actor.id,target.id,"password_reset",now)]);return json({ok:true});}

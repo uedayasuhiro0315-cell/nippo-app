@@ -49,7 +49,7 @@ export default {async fetch(req,env){
   return new Response(binary?Uint8Array.from(atob(body),c=>c.charCodeAt(0)):body,
    {headers:{...common,"Content-Type":type+(type.startsWith("text/")?"; charset=utf-8":"")}});
  }
- if(path.startsWith("/auth/")||path.startsWith("/admin/")||path.startsWith("/preview-sync/")||path==="/preview-specifications"){
+ if(path.startsWith("/auth/")||path.startsWith("/admin/")||path.startsWith("/preview-sync/")||path==="/preview-specifications"||path==="/personal-contacts"){
   return core.fetch(req,env);
  }
  return new Response("Not found",{status:404,headers:common});

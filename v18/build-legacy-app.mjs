@@ -85,6 +85,11 @@ export function legacyAppAssets() {
     <button class="btn alt" type="button" id="v18-logout" hidden>ログアウト</button>
     <button class="btn alt" type="button" id="v18-offline" hidden>オフライン起動を準備</button>
    </div>
+   <details id="personalContacts" class="note">
+    <summary>自分で追加した担当者</summary>
+    <p id="personalContactStatus" role="status"></p>
+    <div id="personalContactList"></div>
+   </details>
    <div id="v18-spec-settings"></div>
    <details id="adminUsers" class="note" hidden>
     <summary>管理者・社員管理</summary>
@@ -129,6 +134,11 @@ export function legacyAppAssets() {
   "const wrap=document.createElement('div');wrap.className='nippo-clear-wrap';field.classList.add('nippo-clear-field');field.before(wrap);wrap.append(field,b);");
  ui = scoped(ui);
  ui = replace(ui, /function renderPerson\(\)/, `const RETIRED_CONTACTS_KEY='nippo.v18.retiredContacts';
+ const PERSONAL_CONTACTS_KEY='nippo.v18.hiddenContacts';
+ function hiddenContacts(){
+  const names=safeObject(localStorage.getItem(PERSONAL_CONTACTS_KEY),[]);
+  return new Set(Array.isArray(names)?names:[]);
+ }
  function retiredContacts(){
   const value=safeObject(localStorage.getItem(RETIRED_CONTACTS_KEY),[]);
   return new Set(Array.isArray(value)?value:[]);
@@ -144,7 +154,11 @@ export function legacyAppAssets() {
  }
  function renderPerson()`);
  ui = replace(ui, /let people=\[\.\.\.new Set\(db\.sites\.map\(s=>s.person\)\.filter\(Boolean\)\)\];/,
-  `const people=contactNames([...BUILTIN_OFFICIAL_MASTER,...OFFICIAL_MASTER,...db.sites,...db.records]);
+  `const shared=contactNames([...BUILTIN_OFFICIAL_MASTER,...OFFICIAL_MASTER]);
+   const hidden=hiddenContacts();
+   const people=contactNames([...db.sites,...db.records]).filter(name=>!hidden.has(contactName(name)));
+   for(const name of shared)if(!people.some(person=>contactName(person)===contactName(name)))people.push(name);
+   people.sort((a,b)=>a.localeCompare(b,'ja'));
    const currentSite=db.sites.find(site=>site.id===v);
    const currentRecord=db.records.find(row=>row.id===editing);
    for(const name of [currentSite?.person,currentRecord?.person]){
@@ -271,6 +285,51 @@ function entrySpecNorm`);
    const result=await window.nippoPreviewAddSpecs(selected.filter(r=>!OFFICIAL_MASTER.some(x=>masterKey(x.no,x.name)===masterKey(r.no,r.name))));
    adds=result.added;
   }catch(error){alert(error.message);return;}`);
+
+ ui += `\n(function(){
+ const panel=$('personalContacts'),list=$('personalContactList'),status=$('personalContactStatus');
+ let activeRequest=false;
+ function draw(){
+  const shared=new Set(contactNames([...BUILTIN_OFFICIAL_MASTER,...OFFICIAL_MASTER]).map(contactName));
+  const hidden=hiddenContacts();
+  const names=contactNames([...db.sites,...db.records,...[...hidden].map(person=>({person}))])
+   .filter(name=>!shared.has(contactName(name)));
+  list.replaceChildren();
+  if(!names.length)list.append(el('p','個人の担当者候補はありません。','muted'));
+  for(const name of names){
+   const row=el('div',undefined,'actions');
+   const isHidden=hidden.has(contactName(name));
+   const action=button(isHidden?'候補に戻す':'候補から外す',()=>refresh({name:contactName(name),hidden:!isHidden}));
+   action.type='button';action.disabled=activeRequest||!navigator.onLine;
+   row.append(el('span',name),action);list.append(row);
+  }
+ }
+ async function refresh(change){
+  if(activeRequest)return;
+  if(!navigator.onLine){status.textContent='同期には通信が必要です。';if(panel.open)draw();return;}
+  activeRequest=true;
+  try{
+   const owner=window.nippoPreview.owner;
+   const response=await window.nippoPreview.specFetch('/personal-contacts',change?{
+    method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({...change,owner})
+   }:{cache:'no-store'});
+   if(!response.ok)throw Error('担当者候補を同期できませんでした。');
+   const result=await response.json();
+   if(result.owner!==owner||!Array.isArray(result.hidden))throw Error('担当者候補を確認できませんでした。');
+   localStorage.setItem(PERSONAL_CONTACTS_KEY,JSON.stringify(result.hidden));
+   const previous=$('person').value;
+   renderPerson();
+   if([...$('person').options].some(item=>item.value===previous))$('person').value=previous;
+   $('newPerson').classList.toggle('hidden',$('person').value!=='__new');
+   status.textContent=change?(change.hidden?'候補から外しました。':'候補に戻しました。'):'';
+  }catch(error){status.textContent=error.message;}
+  finally{activeRequest=false;if(panel.open)draw();}
+ }
+ panel.addEventListener('toggle',()=>{if(panel.open){draw();void refresh();}});
+ window.addEventListener('online',()=>void refresh());
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)void refresh();});
+ void refresh();
+ })();`;
 
  let exporter = replace(read("export-v16.js"), /window\.localStorage/, "localStorage");
  exporter = replace(exporter, /if\(!Object\.hasOwn\(STAFF_PROFILES,me\)\)throw Error\([^\n]+/,

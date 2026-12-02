@@ -51,3 +51,21 @@ export async function previewSpecs(request,db,user,{json,body,now}) {
  }
  return json({error:"method_not_allowed"},405);
 }
+
+export async function personalContacts(request,db,user,{json,body}) {
+ if(!user)return json({error:"unauthorized"},401);
+ if(user.must_change_password)return json({error:"password_change_required"},403);
+ if(request.method==="PATCH"){
+  const {owner,name,hidden}=(await body(request))??{};
+  if(owner!==user.id)return json({error:"forbidden"},403);
+  if(typeof name!=="string"||!name||name!==name.normalize("NFKC").trim()||
+     name.length>80||typeof hidden!=="boolean")throw Error("bad_request");
+  if(hidden){
+   await db.prepare("INSERT INTO v18_hidden_contacts(owner_id,name) VALUES(?,?) ON CONFLICT(owner_id,name) DO NOTHING").bind(user.id,name).run();
+  }else{
+   await db.prepare("DELETE FROM v18_hidden_contacts WHERE owner_id=? AND name=?").bind(user.id,name).run();
+  }
+ }else if(request.method!=="GET")return json({error:"method_not_allowed"},405);
+ const {results}=await db.prepare("SELECT name FROM v18_hidden_contacts WHERE owner_id=? ORDER BY name").bind(user.id).all();
+ return json({owner:user.id,hidden:results.map(row=>row.name)});
+}
