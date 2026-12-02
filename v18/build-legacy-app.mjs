@@ -81,7 +81,6 @@ export function legacyAppAssets() {
   <div class="actions">
    <button class="btn" type="button" id="reportPackage" disabled>選択した社員の帳票をまとめて出力</button>
    <button class="btn" type="button" id="reportAll" disabled>在籍社員全員の帳票をまとめて出力</button>
-   <button class="btn alt" type="button" id="reportWord" disabled>選択月のWord日報</button>
    <button class="btn alt" type="button" id="reportExcel" disabled>選択月のExcel月報</button>
    <button class="btn alt" type="button" id="reportActive" disabled>選択月の継続日報</button>
    <button class="btn alt" type="button" id="reportClosed" disabled>選択月の終了物件</button>

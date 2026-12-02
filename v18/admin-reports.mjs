@@ -10,7 +10,7 @@ export function setupAdminReports({actor, fetcher, requireAdmin, exports, saveBl
  const completionLoad = element("reportCompletionLoad"), completionStatus = element("reportCompletionStatus");
  const completionRows = element("reportCompletionRows");
  const outputs = {
-  reportPackage:"package", reportAll:"all", reportWord:"daily",
+  reportPackage:"package", reportAll:"all",
   reportExcel:"excel", reportActive:"active", reportClosed:"closed"
  };
  let users = [], generation = 0, completionGeneration = 0, exporting = false;

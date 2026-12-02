@@ -7,10 +7,11 @@ function reportData({data,wordPages}, month, period, kind) {
  const sites = data.sites.filter(site=>kind==="closed"
   ? site.status==="archived"&&site.archivedMonth===month
   : kind!=="active"||site.status==="active");
+ const knownIds = new Set(data.sites.map(site=>site.id));
  const ids = new Set(sites.map(site=>site.id));
  const records = data.records.filter(row=>kind==="closed"
   ? ids.has(row.siteId) : row.date>=from&&row.date<=to);
- if (kind==="daily"&&records.some(row=>!ids.has(row.siteId))) {
+ if (kind==="active"&&records.some(row=>!knownIds.has(row.siteId))) {
   throw Error("物件情報が同期中です。時間をおいて再試行してください。");
  }
  return {
@@ -33,7 +34,7 @@ export async function exportReport({exports,month,account,kind,saveBlob,packageM
   getMonth:()=>month, saveBlob, testAccount:account.testAccount, readOnly:true, packageMode
  });
  if (kind==="excel") await exporter.excel();
- else await exporter.word(kind==="closed"?"archived":null);
+ else await exporter.word(kind==="closed"?"archived":"active");
  return true;
 }
 
@@ -47,7 +48,7 @@ export async function exportReportPackage({exports,month,accounts,Zip,saveBlob})
  for (const account of accounts) {
   const folderName = safePathPart(account.employee) +
    (account.login ? " ("+safePathPart(account.login)+")" : "");
-  for (const [kind,label] of [["daily","日報"],["excel","月報"],["closed","終了物件"]]) {
+  for (const [kind,label] of [["active","継続日報"],["excel","月報"],["closed","終了物件"]]) {
    const saved = await exportReport({exports,month,account,kind,packageMode:true,
     async saveBlob(blob,name) {
      zip.file(folderName+"/"+safePathPart(name),await blob.arrayBuffer());
