@@ -4,6 +4,7 @@ import {cloudTransport,synchronize} from "./cloud-transport.mjs";
 import {legacyStorage} from "./legacy-storage.mjs";
 
 import {setupAdminUsers} from "./admin-users.mjs";
+import {confirmReportPackage,exportReportPackage,reportMonthValid,reportPackageMessage} from "./report-package.mjs";
 import {setupAdminReports} from "./admin-reports.mjs";
 import {setupLegacyMigration} from "./legacy-migration-ui.mjs";
 
@@ -309,77 +310,105 @@ async function start() {
    await loadScript("./import-v9.js");
    await loadScript("./rich-work.js");
    guard();
-   const completionPanel = document.getElementById("monthCompletion");
-   const completionStatus = document.getElementById("monthCompletionStatus");
-   const completeButton = document.getElementById("monthComplete");
-   const cutoff = document.getElementById("cutoff");
-   let completionRequest = 0, submittingCompletion = false;
-   function completionLabel(value) {
-    return {waiting:"確認待ち", complete:"入力完了", changed:"変更あり・再確認待ち"}[value];
-   }
-   refreshCompletion = async () => {
-    const request = ++completionRequest;
-    if (!active||!completionPanel.open||submittingCompletion) return;
-    completeButton.disabled = true;
-    if (!connected||offlineOnly) {
-     completionStatus.textContent = "入力完了の確認には通信接続が必要です。";
+   const packageButton = document.getElementById("ownReportPackage");
+   const packageStatus = document.getElementById("ownReportPackageStatus");
+   packageButton.onclick = async () => {
+    const month = document.getElementById("cutoff").value;
+    if (!reportMonthValid(month)) {
+     packageStatus.textContent = "締め月を選択してください。";
      return;
     }
-    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(cutoff.value)||cutoff.value<"2019-01") {
-     completionStatus.textContent = "締め月を選択してください。";
-     return;
-    }
-    const month = cutoff.value;
+    if (!confirmReportPackage(month)) return;
+    packageButton.disabled = true;
+    packageStatus.textContent = "帳票を作成しています。";
     try {
-     const response = await fetcher("/preview-sync/month-completion?month="+month,{cache:"no-store"});
-     if (!response.ok) throw Error();
-     const result = await response.json();
-     if (request!==completionRequest||!active||month!==cutoff.value) return;
-     completionStatus.textContent = month+" ／ "+completionLabel(result.state)+
-      (store.read().pending.length?"（この端末に未同期の変更があります）":"");
-     completeButton.disabled = result.state==="complete"&&!store.read().pending.length;
-    } catch {
-     if (request===completionRequest&&active) completionStatus.textContent = "入力状況を取得できませんでした。開き直して再試行してください。";
-    }
-   };
-   completionPanel.ontoggle = refreshCompletion;
-   cutoff.addEventListener("change",refreshCompletion);
-   window.addEventListener("nippo-spec-access",refreshCompletion,{signal:controller.signal});
-   completeButton.onclick = async () => {
-    if (!active||!connected||offlineOnly||submittingCompletion) return;
-    const month = cutoff.value;
-    const [from,to] = window.nippoReportExports.period(month);
-    if (!confirm(from+"〜"+to+" の日報を確認しましたか？")) return;
-    submittingCompletion = true;
-    completionRequest++;
-    completeButton.disabled = true;
-    completionStatus.textContent = "同期を確認しています。";
-    let errorMessage;
-    try {
-     if (!syncing) await sync();
-     guard();
-     const {pending,base} = store.read();
-     if (syncing||pending.length) throw Error("送信待ちや競合を解消してから、もう一度押してください。");
-     const revisions = base.filter(row=>row.kind==="record"&&!row.deleted&&row.payload?.date>=from&&row.payload?.date<=to)
-      .map(row=>[row.item_id,row.revision])
-      .sort(([a],[b])=>a<b?-1:a>b?1:0);
-     const bytes = await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify(revisions)));
-     guard();
-     if (month!==cutoff.value||store.read().pending.length) throw Error("選択月または同期状況が変わりました。もう一度確認してください。");
-     const snapshot = Array.from(new Uint8Array(bytes),byte=>byte.toString(16).padStart(2,"0")).join("");
-     const response = await fetcher("/preview-sync/month-completion?month="+month,{
-      method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({snapshot})
+     const {data} = store.read();
+     const account = {data,wordPages:data.wordPages??{},employee:user.display_name,testAccount:window.nippoPreview.testAccount};
+     const result = await exportReportPackage({
+      exports:window.nippoReportExports,month,accounts:[account],Zip:window.JSZip,
+      saveBlob(blob,name) { guard(); return window.nippoSaveBlob(blob,name); }
      });
-     if (response.status===409) throw Error("別の端末で日報が変更されています。設定の「最新データを取得」から読み込み直してください。");
-     if (!response.ok) throw Error("入力完了を登録できませんでした。通信を確認して再試行してください。");
+     if (active) packageStatus.textContent = reportPackageMessage(result);
     } catch(error) {
-     errorMessage = error.message;
+     if (active) packageStatus.textContent = "帳票を出力できませんでした。"+error.message;
     } finally {
-     submittingCompletion = false;
-     await refreshCompletion();
-     if (errorMessage&&active&&month===cutoff.value&&completionPanel.open) completionStatus.textContent = errorMessage;
+     packageButton.disabled = false;
     }
    };
+   if (user.role!=="admin") {
+    const completionPanel = document.getElementById("monthCompletion");
+    const completionStatus = document.getElementById("monthCompletionStatus");
+    const completeButton = document.getElementById("monthComplete");
+    const cutoff = document.getElementById("cutoff");
+    let completionRequest = 0, submittingCompletion = false;
+    function completionLabel(value) {
+     return {waiting:"確認待ち", complete:"入力完了", changed:"変更あり・再確認待ち"}[value];
+    }
+    refreshCompletion = async () => {
+     const request = ++completionRequest;
+     if (!active||!completionPanel.open||submittingCompletion) return;
+     completeButton.disabled = true;
+     if (!connected||offlineOnly) {
+      completionStatus.textContent = "入力完了の確認には通信接続が必要です。";
+      return;
+     }
+     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(cutoff.value)||cutoff.value<"2019-01") {
+      completionStatus.textContent = "締め月を選択してください。";
+      return;
+     }
+     const month = cutoff.value;
+     try {
+      const response = await fetcher("/preview-sync/month-completion?month="+month,{cache:"no-store"});
+      if (!response.ok) throw Error();
+      const result = await response.json();
+      if (request!==completionRequest||!active||month!==cutoff.value) return;
+      completionStatus.textContent = month+" ／ "+completionLabel(result.state)+
+       (store.read().pending.length?"（この端末に未同期の変更があります）":"");
+      completeButton.disabled = result.state==="complete"&&!store.read().pending.length;
+     } catch {
+      if (request===completionRequest&&active) completionStatus.textContent = "入力状況を取得できませんでした。開き直して再試行してください。";
+     }
+    };
+    completionPanel.ontoggle = refreshCompletion;
+    cutoff.addEventListener("change",refreshCompletion);
+    window.addEventListener("nippo-spec-access",refreshCompletion,{signal:controller.signal});
+    completeButton.onclick = async () => {
+     if (!active||!connected||offlineOnly||submittingCompletion) return;
+     const month = cutoff.value;
+     const [from,to] = window.nippoReportExports.period(month);
+     if (!confirm(from+"〜"+to+" の日報を確認しましたか？")) return;
+     submittingCompletion = true;
+     completionRequest++;
+     completeButton.disabled = true;
+     completionStatus.textContent = "同期を確認しています。";
+     let errorMessage;
+     try {
+      if (!syncing) await sync();
+      guard();
+      const {pending,base} = store.read();
+      if (syncing||pending.length) throw Error("送信待ちや競合を解消してから、もう一度押してください。");
+      const revisions = base.filter(row=>row.kind==="record"&&!row.deleted&&row.payload?.date>=from&&row.payload?.date<=to)
+       .map(row=>[row.item_id,row.revision])
+       .sort(([a],[b])=>a<b?-1:a>b?1:0);
+      const bytes = await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify(revisions)));
+      guard();
+      if (month!==cutoff.value||store.read().pending.length) throw Error("選択月または同期状況が変わりました。もう一度確認してください。");
+      const snapshot = Array.from(new Uint8Array(bytes),byte=>byte.toString(16).padStart(2,"0")).join("");
+      const response = await fetcher("/preview-sync/month-completion?month="+month,{
+       method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({snapshot})
+      });
+      if (response.status===409) throw Error("別の端末で日報が変更されています。設定の「最新データを取得」から読み込み直してください。");
+      if (!response.ok) throw Error("入力完了を登録できませんでした。通信を確認して再試行してください。");
+     } catch(error) {
+      errorMessage = error.message;
+     } finally {
+      submittingCompletion = false;
+      await refreshCompletion();
+      if (errorMessage&&active&&month===cutoff.value&&completionPanel.open) completionStatus.textContent = errorMessage;
+     }
+    };
+    completionPanel.hidden = false;
+   }
    if (!offlineStart&&user.role==="admin") {
     clearUsers = setupAdminUsers(fetcher);
     clearReports = setupAdminReports({

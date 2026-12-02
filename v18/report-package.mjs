@@ -1,0 +1,74 @@
+export function reportMonthValid(month) {
+ return /^\d{4}-(0[1-9]|1[0-2])$/.test(month) && month >= "2019-01";
+}
+
+function reportData({data,wordPages}, month, period, kind) {
+ const [from,to] = period(month);
+ const sites = data.sites.filter(site=>kind==="closed"
+  ? site.status==="archived"&&site.archivedMonth===month
+  : kind!=="active"||site.status==="active");
+ const ids = new Set(sites.map(site=>site.id));
+ const records = data.records.filter(row=>kind==="closed"
+  ? ids.has(row.siteId) : row.date>=from&&row.date<=to);
+ if (kind==="daily"&&records.some(row=>!ids.has(row.siteId))) {
+  throw Error("物件情報が同期中です。時間をおいて再試行してください。");
+ }
+ return {
+  records:kind==="active"?records.filter(row=>ids.has(row.siteId)):records,
+  sites, wordPages:kind==="closed"?wordPages:{}
+ };
+}
+
+export async function exportReport({exports,month,account,kind,saveBlob,packageMode=false}) {
+ const {sites,records,wordPages} = reportData(account,month,exports.period,kind);
+ const {employee} = account;
+ if (kind==="excel"? !records.some(row=>row.workers?.includes(employee)) : !records.length) return false;
+ const values = {
+  "nippo.v2.data":JSON.stringify({sites,records}),
+  "nippo.v15.myEmployee":employee,
+  "nippo.v13.wordPageHeaders":JSON.stringify(wordPages)
+ };
+ const exporter = exports.createExporter({
+  storage:{getItem:key=>values[key]??null},
+  getMonth:()=>month, saveBlob, testAccount:account.testAccount, readOnly:true, packageMode
+ });
+ if (kind==="excel") await exporter.excel();
+ else await exporter.word(kind==="closed"?"archived":null);
+ return true;
+}
+
+const safePathPart = value=>value.replace(/[\\/:*?"<>|]/g,"_").replace(/^\.+$/,"_");
+
+export async function exportReportPackage({exports,month,accounts,Zip,saveBlob}) {
+ if (!Zip) throw Error("出力ライブラリを読み込めませんでした。画面を開き直してください。");
+ const zip = new Zip();
+ const skipped = [];
+ let count = 0;
+ for (const account of accounts) {
+  const folderName = safePathPart(account.employee) +
+   (account.login ? " ("+safePathPart(account.login)+")" : "");
+  for (const [kind,label] of [["daily","日報"],["excel","月報"],["closed","終了物件"]]) {
+   const saved = await exportReport({exports,month,account,kind,packageMode:true,
+    async saveBlob(blob,name) {
+     zip.file(folderName+"/"+safePathPart(name),await blob.arrayBuffer());
+     count++;
+     return true;
+    }
+   });
+   if (!saved) skipped.push(account.employee+"の"+label);
+  }
+ }
+ if (!count) return {count,skipped,saved:false};
+ const blob = await zip.generateAsync({type:"blob"});
+ return {count,skipped,saved:await saveBlob(blob,month+" 日報・月報・終了物件.zip")};
+}
+
+export function confirmReportPackage(month) {
+ return confirm(month+" の日報・月報・終了物件をZIPで出力します。\n月報では日報のない日を休み、休憩未確認を休憩0分として仮計算します。提出前に確認してください。");
+}
+
+export function reportPackageMessage({count,skipped,saved}) {
+ if (!count) return "選択月に出力できる帳票がありません。";
+ if (!saved) return "保存を中止しました。";
+ return count+"件の帳票をまとめました。"+(skipped.length?" 対象データなし："+skipped.join("、"):"");
+}

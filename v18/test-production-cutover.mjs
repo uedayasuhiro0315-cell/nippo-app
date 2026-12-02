@@ -119,7 +119,8 @@ async function verifyMonthCompletion(db,sessions) {
  const digest=pairs=>createHash("sha256").update(JSON.stringify(pairs)).digest("hex");
  assert.equal((await ueda(all)).status,403);
  assert.equal((await ueda("/preview-sync/month-completion?month=2026-13")).status,400);
- assert.equal((await list()).length,5);
+ assert.equal((await list()).length,4);
+ assert.equal((await admin(own)).status,403);
  assert.equal(await state(),"waiting");
 
  const items=await cloudTransport(ueda,{prefix:"/preview-sync"}).list();

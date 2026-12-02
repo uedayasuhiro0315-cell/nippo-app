@@ -62,7 +62,9 @@ export function legacyAppAssets() {
  markup=replace(markup, /<button[^>]* id="wordClosed"[^>]*>[^<]*<\/button>/,
   '<button type="button" class="btn alt full" id="wordClosed">終了物件の月別Word出力を開く</button>');
  markup = replace(markup, /<p class="muted" id="monthInfo"><\/p>/, `<p class="muted" id="monthInfo"></p>
- <details class="note" id="monthCompletion">
+ <button type="button" class="btn" id="ownReportPackage">日報・月報・終了物件をまとめて出力</button>
+ <p id="ownReportPackageStatus" role="status"></p>
+ <details class="note" id="monthCompletion" hidden>
   <summary>月締めの入力確認</summary>
   <p>上で選択した締め月の日報を確認してから押してください。作業がなかった月も確認できます。</p>
   <p id="monthCompletionStatus" role="status"></p>
@@ -70,20 +72,21 @@ export function legacyAppAssets() {
  </details>`);
  markup = replace(markup, /<h2>出力<\/h2>/, `<h2>出力</h2>
  <details id="adminReports" class="note" hidden>
-  <summary>管理者・社員別日報</summary>
+  <summary>管理者・社員別帳票出力</summary>
   <label for="reportEmployee">社員</label><select id="reportEmployee" disabled></select>
-  <label for="reportMode">表示対象</label><select id="reportMode"><option value="monthly">月別日報・月報</option><option value="active">継続物件の月別日報</option><option value="submitted">提出済み終了物件</option></select>
   <label for="reportMonth">20日締めの月</label><input type="month" id="reportMonth">
   <button class="btn alt" type="button" id="reportCompletionLoad">入力状況を更新</button>
   <p id="reportCompletionStatus" role="status"></p><ul id="reportCompletionRows"></ul>
-  <button class="btn alt" type="button" id="reportLoad" disabled>日報を表示</button>
   <p id="reportStatus" role="status">社員一覧を読み込みます。</p>
   <div class="actions">
+   <button class="btn" type="button" id="reportPackage" disabled>選択した社員の帳票をまとめて出力</button>
+   <button class="btn" type="button" id="reportAll" disabled>在籍社員全員の帳票をまとめて出力</button>
    <button class="btn alt" type="button" id="reportWord" disabled>選択月のWord日報</button>
    <button class="btn alt" type="button" id="reportExcel" disabled>選択月のExcel月報</button>
+   <button class="btn alt" type="button" id="reportActive" disabled>選択月の継続日報</button>
+   <button class="btn alt" type="button" id="reportClosed" disabled>選択月の終了物件</button>
   </div>
-  <p class="muted" id="reportWordHint">Wordのページ番号と日付は選択月の記録から作成します。</p>
-  <div id="reportRows"></div>
+
  </details>`);
 
  markup = replace(markup, /<section id="settings" class="tab hidden"><div class="card"><h2>設定<\/h2>/,
@@ -369,10 +372,16 @@ function entrySpecNorm`);
  exporter = replace(exporter, /pageMetaSave\(pendingMeta\);/, "if(!readOnly)pageMetaSave(pendingMeta);");
  exporter = replace(exporter, /status==='active'\?'継続日報':'消防検査・作業終了日報'/,
   "status===null?selectedStaffProfile().employee+' 日報':status==='active'?'継続日報':'消防検査・作業終了日報'");
+ exporter = replace(exporter, /if\(!window\.JSZip\)\{alert/, "if(!window.JSZip){if(packageMode)throw Error('出力ライブラリを読み込めませんでした');alert");
+ exporter = replace(exporter, /if\(!confirm\(employee/, "if(!packageMode&&!confirm(employee");
+ exporter = replace(exporter, /if\(unknown\)alert/, "if(unknown&&!packageMode)alert");
+ exporter = replace(exporter, /;alert\(`\$\{count\}ページ分/, ";if(!packageMode)alert(`\${count}ページ分");
+ exporter = replace(exporter, /  alert\(employee\+'の月報を出力しました/, "  if(!packageMode)alert(employee+'の月報を出力しました");
+ exporter = replace(exporter, /catch\(e\)\{alert\('月報を出力できません/, "catch(e){if(packageMode)throw e;alert('月報を出力できません");
  exporter = replace(exporter, /  showMonthlyBackupReminder\(\);/, "  if(!readOnly)showMonthlyBackupReminder();");
  exporter = replace(exporter, /document\.getElementById\('wordActive'\)\.onclick=[^\n]+/, "return {word,excel,period};");
  exporter = replace(exporter, /^\(function\(\)\{'use strict';/,
-  "function createExporter({storage:localStorage,getMonth,saveBlob,testAccount,readOnly=false}){");
+  "function createExporter({storage:localStorage,getMonth,saveBlob,testAccount,readOnly=false,packageMode=false}){");
  exporter = replace(exporter, /\}\)\(\);\s*window\.exportArchivedWord=\(siteName\)=>word\('archived',siteName\);/,
   `}`);
  exporter = `(() => {
@@ -517,7 +526,7 @@ function entrySpecNorm`);
   "export-v16.js": ["text/javascript", exporter],
   "shared-spec.js": ["text/javascript", shared]
  };
- for (const name of ["legacy-app.mjs","offline-access.mjs","admin-reports.mjs","admin-users.mjs","legacy-storage.mjs","legacy-migration.mjs","legacy-migration-ui.mjs","cloud-transport.mjs","account-store.mjs","legacy-adapter.mjs","word-pages.mjs"]) {
+ for (const name of ["legacy-app.mjs","offline-access.mjs","admin-reports.mjs","report-package.mjs","admin-users.mjs","legacy-storage.mjs","legacy-migration.mjs","legacy-migration-ui.mjs","cloud-transport.mjs","account-store.mjs","legacy-adapter.mjs","word-pages.mjs"]) {
   assets[name] = ["text/javascript", read("v18/"+name)];
  }
  for (const name of ["import-v9.js","rich-work.js"]) assets[name] = ["text/javascript", read(name)];

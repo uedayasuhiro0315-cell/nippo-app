@@ -87,7 +87,7 @@ export async function monthCompletion(req,db,user,{json,body,now}){
  if(!user)return json({error:"unauthorized"},401);
  if(user.must_change_password)return json({error:"password_change_required"},403);
  const url=new URL(req.url),admin=url.pathname==="/admin/month-completion";
- if(admin&&user.role!=="admin")return json({error:"forbidden"},403);
+ if(admin?user.role!=="admin":user.role==="admin")return json({error:"forbidden"},403);
  if(req.method!=="GET"&&(admin||req.method!=="POST"))return json({error:"not_found"},404);
  const month=url.searchParams.get("month");
  if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month??"")||month<"2019-01")return json({error:"bad_request"},400);
@@ -95,7 +95,7 @@ export async function monthCompletion(req,db,user,{json,body,now}){
  const previous=number===1?(year-1)+"-12":year+"-"+String(number-1).padStart(2,"0");
  const bounds=[month,previous+"-21",month+"-20"];
  if(admin){
-  const {results}=await db.prepare(monthBounds+monthRows+" ORDER BY u.login_id").bind(...bounds).all();
+  const {results}=await db.prepare(monthBounds+monthRows+" AND u.role<>'admin' ORDER BY u.login_id").bind(...bounds).all();
   return json({employees:results.map(monthState)});
  }
  const statement=db.prepare(monthBounds+monthRows+" AND u.id=?").bind(...bounds,user.id);
