@@ -148,7 +148,13 @@ async function verifyMonthCompletion(db,sessions) {
 
  const empty="/preview-sync/month-completion?month=2027-01";
  assert.equal((await post(empty,digest([]))).status,200);
- assert.equal((await (await ueda(empty)).json()).state,"complete");
+ const completed=await (await ueda(empty)).json();
+ assert.equal(completed.state,"complete");
+ const reopen=version=>ueda(empty,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"reopen",completedAt:version})});
+ assert.equal((await reopen(completed.completedAt-1)).status,409);
+ assert.equal((await reopen(completed.completedAt)).status,200);
+ assert.equal((await (await ueda(empty)).json()).state,"waiting");
+ assert.equal((await post(empty,digest([]))).status,200);
 }
 const byKey=(a,b)=>(a.kind+":"+a.item_id).localeCompare(b.kind+":"+b.item_id);
 

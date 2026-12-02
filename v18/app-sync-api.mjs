@@ -103,6 +103,12 @@ export async function monthCompletion(req,db,user,{json,body,now}){
  if(!row)return json({error:"forbidden"},403);
  if(req.method==="GET")return json(monthState(row));
  const input=await body(req);
+ if(input?.action==="reopen"){
+  if(!Number.isSafeInteger(input.completedAt))return json({error:"bad_request"},400);
+  const result=await db.prepare("DELETE FROM v18_month_completions WHERE owner_id=? AND month=? AND completed_at=?")
+   .bind(user.id,month,input.completedAt).run();
+  return result.meta.changes===1?json({state:"waiting"}):json({error:"completion_changed"},409);
+ }
  if(!/^[a-f0-9]{64}$/.test(input?.snapshot??""))return json({error:"bad_request"},400);
  if(input.snapshot!==await monthDigest(row.snapshot))return json({error:"snapshot_changed"},409);
  // Compare again in the write statement so a concurrent sync cannot confirm a different snapshot.

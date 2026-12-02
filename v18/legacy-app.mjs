@@ -342,9 +342,42 @@ async function start() {
     const cutoff = document.getElementById("cutoff");
     let completionRequest = 0, submittingCompletion = false;
     const exportTab = document.getElementById("export");
+    const banner = document.getElementById("monthCompletionLink");
+    const reopenMonth = document.getElementById("reopenMonth");
+    const decision = document.getElementById("monthDecision");
+    const entry = document.getElementById("entry");
+    const japanDate = new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Tokyo",year:"numeric",month:"2-digit",day:"2-digit"});
+    let reminderRequest = 0, completedAt = null;
+    async function refreshReminder() {
+     const request = ++reminderRequest;
+     const today = japanDate.format(new Date());
+     if (!active||!connected||offlineOnly||entry.classList.contains("hidden")||!today.endsWith("-20")) {
+      banner.hidden = true;
+      return;
+     }
+     try {
+      const response = await fetcher("/preview-sync/month-completion?month="+today.slice(0,7),{cache:"no-store"});
+      if (!response.ok) throw Error();
+      const {state} = await response.json();
+      if (request===reminderRequest&&active) banner.hidden = !["waiting","changed"].includes(state)||today!==japanDate.format(new Date());
+     } catch {
+      if (request===reminderRequest) banner.hidden = true;
+     }
+    }
+    function ask(text) {
+     document.getElementById("monthQuestion").textContent = text;
+     decision.returnValue = "no";
+     return new Promise(resolve=>{
+      decision.addEventListener("close",()=>resolve(decision.returnValue==="yes"),{once:true});
+      decision.showModal();
+     });
+    }
     refreshCompletion = async () => {
+     void refreshReminder();
      const request = ++completionRequest;
      if (!active||exportTab.classList.contains("hidden")||submittingCompletion) return;
+     reopenMonth.hidden = true;
+     completedAt = null;
      completeButton.disabled = true;
      completeButton.textContent = "入力完了を報告する";
      if (!connected||offlineOnly) {
@@ -365,6 +398,8 @@ async function start() {
       if (!response.ok) throw Error();
       const result = await response.json();
       if (request!==completionRequest||!active||month!==cutoff.value) return;
+      completedAt = result.completedAt;
+      reopenMonth.hidden = completedAt==null;
       const pending = store.read().pending.length;
       const reported = result.state==="complete"&&!pending;
       if (reported) completeButton.textContent = label+"は報告済み";
@@ -379,25 +414,46 @@ async function start() {
     };
     const tabObserver = new MutationObserver(refreshCompletion);
     tabObserver.observe(exportTab,{attributes:true,attributeFilter:["class"]});
-    controller.signal.addEventListener("abort",()=>tabObserver.disconnect(),{once:true});
+    const reminderTimer = setInterval(refreshReminder,60000);
+    document.addEventListener("visibilitychange",refreshReminder,{signal:controller.signal});
+    controller.signal.addEventListener("abort",()=>{
+     tabObserver.disconnect();
+     clearInterval(reminderTimer);
+     if (decision.open) decision.close("no");
+    },{once:true});
     document.getElementById("openMonthCompletion").onclick = () => {
+     const today = japanDate.format(new Date());
+     if (!today.endsWith("-20")) { banner.hidden = true; return; }
+     cutoff.value = today.slice(0,7);
+     cutoff.dispatchEvent(new Event("change",{bubbles:true}));
      document.querySelector('nav button[data-tab="export"]').click();
      cutoff.scrollIntoView({block:"center"});
     };
-    document.getElementById("monthCompletionLink").hidden = false;
     cutoff.addEventListener("change",refreshCompletion);
     window.addEventListener("nippo-spec-access",refreshCompletion,{signal:controller.signal});
-    completeButton.onclick = async () => {
+    async function changeCompletion(reopen) {
      if (!active||!connected||offlineOnly||submittingCompletion) return;
      const month = cutoff.value;
      const [from,to] = window.nippoReportExports.period(month);
-     if (!confirm(from+"〜"+to+" の日報の入力完了を管理者に報告しますか？")) return;
+     const version = completedAt;
+     const label = month.slice(0,4)+"年"+Number(month.slice(5))+"月分";
+     if (!await ask(reopen?label+"の完了報告を取り消して、確認待ちに戻しますか？":
+      label+"（"+from+"〜"+to+"）の日報の入力は完了しましたか？")) return;
+     if (!active||month!==cutoff.value||!connected||submittingCompletion) return;
      submittingCompletion = true;
      completionRequest++;
      completeButton.disabled = true;
-     completionStatus.textContent = "同期を確認しています。";
+     reopenMonth.disabled = true;
+     completionStatus.textContent = reopen?"報告を取り消しています。":"同期を確認しています。";
      let errorMessage;
      try {
+      if (reopen) {
+       const response = await fetcher("/preview-sync/month-completion?month="+month,{
+        method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"reopen",completedAt:version})
+       });
+       if (!response.ok) throw Error("完了報告を取り消せませんでした。現在の報告状況を確認してください。");
+       return;
+      }
       if (!syncing) await sync();
       guard();
       const {pending,base} = store.read();
@@ -418,10 +474,13 @@ async function start() {
       errorMessage = error.message;
      } finally {
       submittingCompletion = false;
+      reopenMonth.disabled = false;
       await refreshCompletion();
       if (errorMessage&&active&&month===cutoff.value&&!exportTab.classList.contains("hidden")) completionStatus.textContent = errorMessage;
      }
-    };
+    }
+    completeButton.onclick = ()=>changeCompletion(false);
+    reopenMonth.onclick = ()=>changeCompletion(true);
     completionPanel.hidden = false;
     void refreshCompletion();
    }

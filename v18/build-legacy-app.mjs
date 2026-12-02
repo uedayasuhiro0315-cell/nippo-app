@@ -62,12 +62,16 @@ export function legacyAppAssets({allowTestWorksheet=true}={}) {
  markup=replace(markup, /<button[^>]* id="wordClosed"[^>]*>[^<]*<\/button>/,
   '<button type="button" class="btn alt full" id="wordClosed">終了物件の月別Word出力を開く</button>');
  markup = replace(markup, /<h2 id="formTitle">日報入力<\/h2>/, `<h2 id="formTitle">日報入力</h2>
- <div id="monthCompletionLink" hidden><button type="button" class="btn alt full" id="openMonthCompletion">月締めの入力完了へ</button></div>`);
+ <aside class="warn" id="monthCompletionLink" hidden><strong>今日は20日締めです</strong><p>今月分の日報を確認して、入力完了を報告してください。</p><button type="button" class="btn alt" id="openMonthCompletion">出力画面で確認する</button></aside>`);
  markup = replace(markup, /<p class="muted" id="monthInfo"><\/p>/, `<p class="muted" id="monthInfo"></p>
  <section class="note" id="monthCompletion" aria-labelledby="monthCompletionHeading" hidden>
   <h3 id="monthCompletionHeading">月締めの入力完了</h3>
   <p>対象期間の日報をすべて入力したら、管理者に完了を知らせてください。作業がなかった月も報告できます。</p>
   <button class="btn full" type="button" id="monthComplete" disabled>入力完了を報告する</button>
+  <button class="btn alt" type="button" id="reopenMonth" hidden>完了報告を取り消す</button>
+  <dialog id="monthDecision" aria-labelledby="monthQuestion"><form method="dialog">
+   <p id="monthQuestion"></p><div class="actions"><button class="btn alt" value="no" autofocus>いいえ</button>
+   <button class="btn" value="yes">はい</button></div></form></dialog>
   <p id="monthCompletionStatus" role="status"></p>
  </section>
  <button type="button" class="btn" id="ownReportPackage">日報・月報・終了物件をまとめて出力</button>
