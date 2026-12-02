@@ -45,33 +45,41 @@ export async function exportReportPackage({exports,month,accounts,Zip,saveBlob})
  const zip = new Zip();
  const [year,monthNumber] = month.split("-");
  const folderMonth = year+"年"+Number(monthNumber)+"月";
- const skipped = [];
+ const skipped = [], failed = [];
  let count = 0;
  for (const account of accounts) {
   const folderName = folderMonth+" "+safePathPart(account.employee) +
    (account.login ? " ("+safePathPart(account.login)+")" : "");
   for (const [kind,label] of [["active","継続日報"],["excel","月報"],["closed","終了物件"]]) {
-   const saved = await exportReport({exports,month,account,kind,packageMode:true,
-    async saveBlob(blob,name) {
-     zip.file(folderName+"/"+safePathPart(name),await blob.arrayBuffer());
-     count++;
-     return true;
-    }
-   });
-   if (!saved) skipped.push(account.employee+"の"+label);
+   const title = account.employee+"の"+label;
+   try {
+    const included = await exportReport({exports,month,account,kind,packageMode:true,
+     async saveBlob(blob,name) {
+      zip.file(folderName+"/"+safePathPart(name),await blob.arrayBuffer());
+      count++;
+      return true;
+     }
+    });
+    if (!included) skipped.push(title);
+   } catch (error) {
+    failed.push(title+"（"+error.message+"）");
+   }
   }
  }
- if (!count) return {count,skipped,saved:false};
+ if (!count) return {count,skipped,failed,saved:false};
  const blob = await zip.generateAsync({type:"blob"});
- return {count,skipped,saved:await saveBlob(blob,month+" 日報・月報・終了物件.zip")};
+ const name = month+" 日報・月報・終了物件"+(failed.length?"（一部未出力）":"")+".zip";
+ return {count,skipped,failed,saved:await saveBlob(blob,name)};
 }
 
 export function confirmReportPackage(month) {
  return confirm(month+" の日報・月報・終了物件をZIPで出力します。\n月報では日報のない日を休み、休憩未確認を休憩0分として仮計算します。提出前に確認してください。");
 }
 
-export function reportPackageMessage({count,skipped,saved}) {
+export function reportPackageMessage({count,skipped,failed,saved}) {
+ const missing = failed.length?" 出力できなかった帳票："+failed.join("、"):"";
+ if (!count&&failed.length) return "帳票を出力できませんでした。"+missing;
  if (!count) return "選択月に出力できる帳票がありません。";
- if (!saved) return "保存を中止しました。";
- return count+"件の帳票をまとめました。"+(skipped.length?" 対象データなし："+skipped.join("、"):"");
+ if (!saved) return "保存を中止しました。"+missing;
+ return count+"件の帳票をまとめました。"+(skipped.length?" 対象データなし："+skipped.join("、"):"")+missing;
 }

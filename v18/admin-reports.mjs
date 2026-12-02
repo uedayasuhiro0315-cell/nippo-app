@@ -131,7 +131,10 @@ export function setupAdminReports({actor, fetcher, requireAdmin, exports, saveBl
   try {
    await requireAdmin();
    if (!current()) return;
-   const accounts = await Promise.all(targets.map(loadAccount));
+   const accounts = await Promise.all(targets.map(async target=>{
+    try { return await loadAccount(target); }
+    catch (error) { throw Error(target.display_name+"の同期データを取得できませんでした。"+error.message); }
+   }));
    if (!current()) return;
    if (packageMode) {
     const result = await exportReportPackage({exports,month:cutoffMonth,accounts,Zip:window.JSZip,saveBlob:authorizedSave});
