@@ -55,18 +55,17 @@ export function legacyAppAssets() {
  <button type="button" class="btn alt" id="legacyBackupCommit" disabled>確認したデータを追加する</button></details>
  <h3>バックアップを復元</h3>`);
 
- markup=replace(markup, /(?=<button[^>]* id="archiveSelected")/,
-  '<button type="button" class="btn alt" id="selectAllClosed" disabled>全選択</button>');
- markup=markup.replace("提出済み物件を保管","選択した物件を提出済みにする")
-  .replace("保管先の締め月（20日締め）","提出月（20日締め）")
-  .replace("保管した締め月","提出月").replace("保管済み物件</h2>","提出済み物件</h2>")
-  .replace("提出が済んだ物件に「提出済み」を付けると、まとめて月別保管できます。保管しても作業記録は削除されません。","提出月を選び、対象物件にチェックを入れて提出してください。")
-  .replace("この月は保管した月の分類です。作業日やExcel月報の集計期間は変わりません。","提出月に、選択した物件の全作業履歴をまとめます。Excel月報は作業日で集計します。");
+ markup=replace(markup, /<h2>終了物件<\/h2>[^]*?(?=<div id="closedList">)/,
+  '<h2>終了物件</h2><p class="muted">終了した物件を提出月ごとに確認・出力できます。</p>');
+ markup=replace(markup, /<h2>保管済み物件<\/h2>[^]*?(?=<div id="archivedList">)/,
+  '<h3>提出月別の終了物件</h3><label for="archivedFilter">提出月</label><select id="archivedFilter"></select><button type="button" class="btn alt" id="wordSubmittedMonth" disabled>この提出月分をWord出力</button>');
+ markup=replace(markup, /<button[^>]* id="wordClosed"[^>]*>[^<]*<\/button>/,
+  '<button type="button" class="btn alt full" id="wordClosed">終了物件の月別Word出力を開く</button>');
  markup = replace(markup, /<h2>出力<\/h2>/, `<h2>出力</h2>
  <details id="adminReports" class="note" hidden>
   <summary>管理者・社員別日報</summary>
   <label for="reportEmployee">社員</label><select id="reportEmployee" disabled></select>
-  <label for="reportMode">表示対象</label><select id="reportMode"><option value="monthly">月別日報・月報</option><option value="submitted">提出済み終了物件</option></select>
+  <label for="reportMode">表示対象</label><select id="reportMode"><option value="monthly">月別日報・月報</option><option value="active">継続物件の月別日報</option><option value="submitted">提出済み終了物件</option></select>
   <label for="reportMonth">20日締めの月</label><input type="month" id="reportMonth">
   <button class="btn alt" type="button" id="reportLoad" disabled>日報を表示</button>
   <p id="reportStatus" role="status">社員一覧を読み込みます。</p>
@@ -125,22 +124,45 @@ export function legacyAppAssets() {
  markup=markup.replace(settings,sortedSettings);
  const scoped = source => replace(source.replace(/window\.localStorage/g, "localStorage"), /'use strict';/, "'use strict';const localStorage=window.nippoPreview.storage;");
  ui = scoped(ui);
- ui=replace(ui, /\$\('archiveSelected'\)\.onclick=archiveSelected;/,
-  `$('archiveSelected').onclick=archiveSelected;
- $('selectAllClosed').onclick=()=>{
-  const closed=db.sites.filter(site=>site.status==='closed');
-  const selected=closed.filter(site=>!site.submitted);
-  if(!selected.length)return;
-  for(const site of selected)site.submitted=true;
-  persist();renderLists();
- };`);
- ui=replace(ui, /function renderArchive\(\)\{/, "function renderArchive(){$('selectAllClosed').disabled=!db.sites.some(site=>site.status==='closed'&&!site.submitted);");
-
- ui = ui.replace("提出済み（チェックすると上の保管ボタンが有効）","提出する")
-  .replace("提出済みにしました':'未提出に戻しました","提出対象に選びました':'選択を解除しました")
-  .replace("この物件だけ復元","提出を取り消す")
-  .replace("保管月を選択","提出月を選択")
-  .replace("物件を保管しました","物件を提出済みにしました");
+ ui=replace(ui, /\$\('archiveMonth'\)\.value=monthNow\(\);/, "");
+ ui=replace(ui, /function setStatus\(s,status\)\{[^\n]+/, `function setStatus(s,status){
+ if(status==='closed'){submitClosedSite(s);return;}
+ if(!confirm('「'+s.name+'」を継続物件に戻しますか？'))return;
+ s.status='active';delete s.archivedMonth;s.submitted=false;
+ if(!persist()){renderSelect();renderLists();return;}
+ renderSelect();renderLists();toast('継続物件に戻しました');
+}
+function submitClosedSite(site){
+ const dialog=document.createElement('dialog');
+ const label=el('label','提出月（20日締め）');
+ const input=document.createElement('input');input.type='month';input.value=monthNow();
+ label.append(input);
+ const cancel=button('キャンセル',()=>dialog.close());
+ const submit=button('物件を終了する',()=>{
+  const month=input.value;
+  if(!archiveGroupMonth({archivedMonth:month})){alert('提出月を選択してください');return;}
+  const target=db.sites.find(item=>item.id===site.id);
+  if(!target||!['active','closed'].includes(target.status)){dialog.close();return;}
+  target.status='archived';target.archivedMonth=month;target.submitted=true;
+  const saved=persist();dialog.close();renderSelect();renderLists();
+  if(saved){$('archivedFilter').value=month;renderArchive();showTab('closed');toast('提出月に登録しました');}
+ });
+ dialog.append(el('h2','「'+site.name+'」を終了'),el('p','選んだ提出月に、この物件の全作業履歴をまとめます。'),label,cancel,submit);
+ dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+ document.body.append(dialog);dialog.showModal();
+}`);
+ ui=replace(ui, /function archiveSelected\(\)\{[^\n]+\n[^\n]+/, `$('archivedFilter').onchange=renderArchive;
+ $('wordSubmittedMonth').onclick=()=>window.exportArchivedWord(undefined,$('archivedFilter').value).catch(e=>alert('Word出力エラー：'+e.message));`);
+ ui=replace(ui, /const eligible=db.sites.filter[^;]+;\$\('archiveSelected'\)[^;]+;\$\('archiveReady'\)[^;]+;/, "");
+ ui=replace(ui, /const selected=all.filter\(s=>archiveGroupMonth\(s\)===picker.value\);/,
+  "const selected=all.filter(s=>archiveGroupMonth(s)===picker.value);$('wordSubmittedMonth').disabled=!selected.some(s=>siteRecords(s).length);");
+ ui=replace(ui, /function restoreArchived\(s\)\{[^\n]+/, "function restoreArchived(s){setStatus(s,'active')}");
+ ui=replace(ui, /else\{let label=el\('label',undefined,'muted'\);label.style.display='flex';label.style.gap='9px';[^]*?item.append\(label\)\}/,
+  "else{acts.append(button('提出月を指定して終了',()=>submitClosedSite(s)));}");
+ ui=ui.replace("この物件だけ復元","継続物件に戻す").replace("保管月を選択","提出月を選択")
+  .replace("保管済み物件はまだありません","提出済みの終了物件はまだありません")
+  .replace("window.exportArchivedWord(site.id)","window.exportArchivedWord(site.id,archiveGroupMonth(site))")
+  .replace("月ごとに表示して、必要な物件だけ「復元」できます。全件一括復元はしません。","提出月ごとに閲覧・再出力できます。");
 
  ui = replace(ui, /const employeeSelect=\$\('myEmployee'\);for[^\n]+?;\$\('registerNewSite'\)\.addEventListener\('click',\(\)=>\{[\s\S]*?\n\}\);/,
   `if(!employees.includes(myEmployee()))employees.push(myEmployee());`);
@@ -221,16 +243,20 @@ function entrySpecNorm`);
  exporter = replace(exporter, /STAFF_PROFILES\[employee\]\.fullName:STAFF_PROFILES\[employee\]\.company/,
   "profile.fullName:profile.company");
  exporter = replace(exporter, /async function word\(status,onlySite=null\)/, `let exportingWord=false;
- async function word(status,onlySite=null){
+ async function word(status,onlySite=null,submissionMonth){
   if(exportingWord)return;
   exportingWord=true;
-  try{await buildWord(status,onlySite);}finally{exportingWord=false;}
+  try{await buildWord(status,onlySite,submissionMonth);}finally{exportingWord=false;}
  }
- async function buildWord(status,onlySite)`);
+ async function buildWord(status,onlySite,submissionMonth)`);
  exporter = replace(exporter, /function save\(blob,name\)\{return window\.nippoSaveBlob\(blob,name\)\}/,
   "function save(blob,name){return saveBlob(blob,name)}");
  exporter = exporter.replaceAll("document.getElementById('cutoff').value","getMonth()");
- exporter = replace(exporter, /s\.status===status&&\(!onlySite/, "(status===null||s.status===status)&&(!onlySite");
+ exporter = replace(exporter, /s\.status===status&&\(!onlySite/, "(status===null||s.status===status)&&(!submissionMonth||s.archivedMonth===submissionMonth)&&(!onlySite");
+ exporter = replace(exporter, /function closingFileDate\(\)\{[\s\S]*?const v=getMonth\(\);/,
+  "function closingFileDate(selectedMonth=getMonth()){const v=selectedMonth;");
+ exporter = replace(exporter, /selectedStaffProfile\(\);closingFileDate\(\);/, "selectedStaffProfile();closingFileDate(submissionMonth);");
+ exporter = replace(exporter, /closingFileDate\(\)\} \$\{status/, "closingFileDate(submissionMonth)} \${status".replace("\\$","$"));
  exporter = replace(exporter, /pageMetaSave\(pendingMeta\);/, "if(!readOnly)pageMetaSave(pendingMeta);");
  exporter = replace(exporter, /status==='active'\?'継続日報':'消防検査・作業終了日報'/,
   "status===null?selectedStaffProfile().employee+' 日報':status==='active'?'継続日報':'消防検査・作業終了日報'");
@@ -250,9 +276,9 @@ function entrySpecNorm`);
   testAccount:window.nippoPreview.testAccount
  });
  document.getElementById('wordActive').onclick=()=>exporter.word('active').catch(e=>alert('Word出力エラー：'+e.message));
- document.getElementById('wordClosed').onclick=()=>exporter.word('closed').catch(e=>alert('Word出力エラー：'+e.message));
+ document.getElementById('wordClosed').onclick=()=>showTab('closed');
  document.getElementById('excelExport').onclick=exporter.excel;
- window.exportArchivedWord=siteId=>exporter.word('archived',siteId);
+ window.exportArchivedWord=(siteId,month)=>exporter.word('archived',siteId,month);
  window.nippoReportExports=Object.freeze({createExporter,period:exporter.period});
  })();`;
 

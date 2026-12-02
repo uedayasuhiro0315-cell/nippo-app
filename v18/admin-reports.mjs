@@ -37,7 +37,7 @@ export function setupAdminReports({actor, fetcher, requireAdmin, exports, saveBl
  }
  picker.onchange = month.onchange = mode.onchange = () => {
   const submitted=mode.value==="submitted";
-  excel.hidden=submitted;
+  excel.hidden=mode.value!=="monthly";
   word.textContent=submitted?"提出月分をまとめてWord出力":"選択月のWord日報";
   hint.textContent=submitted?"提出月に含まれる物件の全履歴を出力します。":"Wordのページ番号と日付は選択月の記録から作成します。";
   clear();
@@ -74,6 +74,7 @@ export function setupAdminReports({actor, fetcher, requireAdmin, exports, saveBl
   const user = users.find(entry=>entry.id===picker.value);
   const cutoffMonth = month.value;
   const submitted = mode.value==="submitted";
+  const activeOnly = mode.value==="active";
   if (!user||!/^\d{4}-(0[1-9]|1[0-2])$/.test(cutoffMonth)||Number(cutoffMonth.slice(0,4))<2019) {
    status.textContent = "社員と締め月を指定してください。";
    return;
@@ -86,8 +87,9 @@ export function setupAdminReports({actor, fetcher, requireAdmin, exports, saveBl
    if (request!==generation || !panel.open) return;
    const [from,to] = exports.period(cutoffMonth);
    const submittedIds = new Set(items.filter(({kind,payload})=>kind==="site"&&payload.status==="archived"&&payload.archivedMonth===cutoffMonth).map(item=>item.item_id));
+   const activeIds=new Set(items.filter(item=>item.kind==="site"&&item.payload.status==="active").map(item=>item.item_id));
    const records = items.filter(item=>item.kind==="record").map(item=>item.payload)
-    .filter(row=>submitted?submittedIds.has(row.siteId):row.date>=from&&row.date<=to)
+    .filter(row=>submitted?submittedIds.has(row.siteId):row.date>=from&&row.date<=to&&(!activeOnly||activeIds.has(row.siteId)))
     .sort((a,b)=>a.date.localeCompare(b.date)||a.start-b.start);
    const siteIds = new Set(records.map(row=>row.siteId));
    const sites = items.filter(item=>item.kind==="site"&&(submitted?submittedIds:siteIds).has(item.item_id)).map(item=>item.payload);
@@ -123,7 +125,7 @@ export function setupAdminReports({actor, fetcher, requireAdmin, exports, saveBl
    status.textContent = user.display_name+" ／ "+from+"〜"+to+" ／ 日報 "+records.length+
     "件（Excel集計対象 "+monthlyCount+"件）";
    word.disabled = !records.length;
-   excel.disabled = !monthlyCount;
+   excel.disabled = activeOnly||!monthlyCount;
   } catch(error) {
    if (request===generation) status.textContent = error.message;
   }
