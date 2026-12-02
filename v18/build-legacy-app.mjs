@@ -123,6 +123,10 @@ export function legacyAppAssets() {
   '<div id="v18-shared-spec-status"></div><h3>過去のWord日報を取り込む</h3>');
  markup=markup.replace(settings,sortedSettings);
  const scoped = source => replace(source.replace(/window\.localStorage/g, "localStorage"), /'use strict';/, "'use strict';const localStorage=window.nippoPreview.storage;");
+ markup=replace(markup, /\.nippo-clear\{[^<]+(?=<\/style><\/head>)/,
+  ".nippo-clear-wrap{position:relative;min-width:0}.nippo-clear-wrap[hidden],.nippo-clear-wrap:has(>.hidden),.nippo-clear-wrap:has(>[hidden]){display:none!important}.nippo-clear-wrap>.nippo-clear-field{box-sizing:border-box;width:100%;padding-right:48px!important}.nippo-clear-wrap>.nippo-clear{position:absolute;right:3px;top:50%;transform:translateY(-50%);width:44px;height:40px;min-width:0;margin:0;padding:0;font-size:20px;line-height:1}.nippo-clear-wrap:has(>textarea)>.nippo-clear,.nippo-clear-wrap:has(>[contenteditable])>.nippo-clear{top:3px;transform:none}");
+ ui=replace(ui, /field\.after\(b\);/,
+  "const wrap=document.createElement('div');wrap.className='nippo-clear-wrap';field.classList.add('nippo-clear-field');field.before(wrap);wrap.append(field,b);");
  ui = scoped(ui);
  ui=replace(ui, /\$\('archiveMonth'\)\.value=monthNow\(\);/, "");
  ui=replace(ui, /function setStatus\(s,status\)\{[^\n]+/, `function setStatus(s,status){
