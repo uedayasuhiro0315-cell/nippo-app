@@ -36,6 +36,7 @@ jobs:
           node --check v18/preview-specs.mjs
           node --check v18/app-sync-api.mjs
           node --check v18/legacy-app.mjs
+          # Verify the monthly ZIP contents and folder names before deployment.
           node --test v18/report-package.test.mjs
           node --check v18/admin-reports.mjs
           node --check v18/admin-users.mjs

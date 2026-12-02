@@ -43,10 +43,12 @@ const safePathPart = value=>value.replace(/[\\/:*?"<>|]/g,"_").replace(/^\.+$/,"
 export async function exportReportPackage({exports,month,accounts,Zip,saveBlob}) {
  if (!Zip) throw Error("出力ライブラリを読み込めませんでした。画面を開き直してください。");
  const zip = new Zip();
+ const [year,monthNumber] = month.split("-");
+ const folderMonth = year+"年"+Number(monthNumber)+"月";
  const skipped = [];
  let count = 0;
  for (const account of accounts) {
-  const folderName = safePathPart(account.employee) +
+  const folderName = folderMonth+" "+safePathPart(account.employee) +
    (account.login ? " ("+safePathPart(account.login)+")" : "");
   for (const [kind,label] of [["active","継続日報"],["excel","月報"],["closed","終了物件"]]) {
    const saved = await exportReport({exports,month,account,kind,packageMode:true,

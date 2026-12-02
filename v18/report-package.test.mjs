@@ -27,11 +27,13 @@ test("ZIP keeps ended properties out of ongoing Word while Excel counts their in
    return {word:capture,excel:()=>capture("excel")};
   }
  };
+ const paths = [];
  class Zip {
-  file(){}
+  file(path){paths.push(path);}
   async generateAsync(){return new Blob();}
  }
  const result = await exportReportPackage({exports,month:"2026-12",accounts:[{employee:"植田",data,wordPages:{}}],Zip,saveBlob:()=>true});
  assert.deepEqual(result,{count:3,skipped:[],saved:true});
+ assert.deepEqual(paths,["2026年12月 植田/active","2026年12月 植田/excel","2026年12月 植田/archived"]);
  assert.deepEqual(reports,[["active",["active"]],["excel",["active","ended","other","legacy"]],["archived",["ended","ended"]]]);
 });
