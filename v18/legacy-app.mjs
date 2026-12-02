@@ -341,13 +341,12 @@ async function start() {
     const completeButton = document.getElementById("monthComplete");
     const cutoff = document.getElementById("cutoff");
     let completionRequest = 0, submittingCompletion = false;
-    function completionLabel(value) {
-     return {waiting:"確認待ち", complete:"入力完了", changed:"変更あり・再確認待ち"}[value];
-    }
+    const exportTab = document.getElementById("export");
     refreshCompletion = async () => {
      const request = ++completionRequest;
-     if (!active||!completionPanel.open||submittingCompletion) return;
+     if (!active||exportTab.classList.contains("hidden")||submittingCompletion) return;
      completeButton.disabled = true;
+     completeButton.textContent = "入力完了を報告する";
      if (!connected||offlineOnly) {
       completionStatus.textContent = "入力完了の確認には通信接続が必要です。";
       return;
@@ -357,26 +356,42 @@ async function start() {
       return;
      }
      const month = cutoff.value;
+     const [year,number] = month.split("-");
+     const label = year+"年"+Number(number)+"月分";
+     completeButton.textContent = label+"の入力完了を報告する";
+     completionStatus.textContent = "報告状況を確認しています。";
      try {
       const response = await fetcher("/preview-sync/month-completion?month="+month,{cache:"no-store"});
       if (!response.ok) throw Error();
       const result = await response.json();
       if (request!==completionRequest||!active||month!==cutoff.value) return;
-      completionStatus.textContent = month+" ／ "+completionLabel(result.state)+
-       (store.read().pending.length?"（この端末に未同期の変更があります）":"");
-      completeButton.disabled = result.state==="complete"&&!store.read().pending.length;
+      const pending = store.read().pending.length;
+      const reported = result.state==="complete"&&!pending;
+      if (reported) completeButton.textContent = label+"は報告済み";
+      else if (result.state==="changed") completeButton.textContent = label+"の入力完了を再報告する";
+      completionStatus.textContent = pending?"未同期の変更があります。":
+       result.state==="changed"?"前回の報告後に日報が変更されています。":
+       reported?"管理者の一覧に入力完了と表示されています。":"管理者への報告はまだです。";
+      completeButton.disabled = reported;
      } catch {
       if (request===completionRequest&&active) completionStatus.textContent = "入力状況を取得できませんでした。開き直して再試行してください。";
      }
     };
-    completionPanel.ontoggle = refreshCompletion;
+    const tabObserver = new MutationObserver(refreshCompletion);
+    tabObserver.observe(exportTab,{attributes:true,attributeFilter:["class"]});
+    controller.signal.addEventListener("abort",()=>tabObserver.disconnect(),{once:true});
+    document.getElementById("openMonthCompletion").onclick = () => {
+     document.querySelector('nav button[data-tab="export"]').click();
+     cutoff.scrollIntoView({block:"center"});
+    };
+    document.getElementById("monthCompletionLink").hidden = false;
     cutoff.addEventListener("change",refreshCompletion);
     window.addEventListener("nippo-spec-access",refreshCompletion,{signal:controller.signal});
     completeButton.onclick = async () => {
      if (!active||!connected||offlineOnly||submittingCompletion) return;
      const month = cutoff.value;
      const [from,to] = window.nippoReportExports.period(month);
-     if (!confirm(from+"〜"+to+" の日報を確認しましたか？")) return;
+     if (!confirm(from+"〜"+to+" の日報の入力完了を管理者に報告しますか？")) return;
      submittingCompletion = true;
      completionRequest++;
      completeButton.disabled = true;
@@ -404,10 +419,11 @@ async function start() {
      } finally {
       submittingCompletion = false;
       await refreshCompletion();
-      if (errorMessage&&active&&month===cutoff.value&&completionPanel.open) completionStatus.textContent = errorMessage;
+      if (errorMessage&&active&&month===cutoff.value&&!exportTab.classList.contains("hidden")) completionStatus.textContent = errorMessage;
      }
     };
     completionPanel.hidden = false;
+    void refreshCompletion();
    }
    if (!offlineStart&&user.role==="admin") {
     clearUsers = setupAdminUsers(fetcher);

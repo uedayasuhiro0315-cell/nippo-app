@@ -61,15 +61,17 @@ export function legacyAppAssets({allowTestWorksheet=true}={}) {
   '<h2>終了物件</h2><label for="archivedFilter">提出月</label><select id="archivedFilter"></select><button type="button" class="btn alt" id="wordSubmittedMonth" disabled>この提出月分をWord出力</button>');
  markup=replace(markup, /<button[^>]* id="wordClosed"[^>]*>[^<]*<\/button>/,
   '<button type="button" class="btn alt full" id="wordClosed">終了物件の月別Word出力を開く</button>');
+ markup = replace(markup, /<h2 id="formTitle">日報入力<\/h2>/, `<h2 id="formTitle">日報入力</h2>
+ <div id="monthCompletionLink" hidden><button type="button" class="btn alt full" id="openMonthCompletion">月締めの入力完了へ</button></div>`);
  markup = replace(markup, /<p class="muted" id="monthInfo"><\/p>/, `<p class="muted" id="monthInfo"></p>
- <button type="button" class="btn" id="ownReportPackage">日報・月報・終了物件をまとめて出力</button>
- <p id="ownReportPackageStatus" role="status"></p>
- <details class="note" id="monthCompletion" hidden>
-  <summary>月締めの入力確認</summary>
-  <p>上で選択した締め月の日報を確認してから押してください。作業がなかった月も確認できます。</p>
+ <section class="note" id="monthCompletion" aria-labelledby="monthCompletionHeading" hidden>
+  <h3 id="monthCompletionHeading">月締めの入力完了</h3>
+  <p>対象期間の日報をすべて入力したら、管理者に完了を知らせてください。作業がなかった月も報告できます。</p>
+  <button class="btn full" type="button" id="monthComplete" disabled>入力完了を報告する</button>
   <p id="monthCompletionStatus" role="status"></p>
-  <button class="btn alt" type="button" id="monthComplete" disabled>今月分の入力完了</button>
- </details>`);
+ </section>
+ <button type="button" class="btn" id="ownReportPackage">日報・月報・終了物件をまとめて出力</button>
+ <p id="ownReportPackageStatus" role="status"></p>`);
  markup = replace(markup, /<h2>出力<\/h2>/, `<h2>出力</h2>
  <details id="adminReports" class="note" hidden>
   <summary>管理者・社員別帳票出力</summary>

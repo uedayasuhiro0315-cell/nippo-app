@@ -36,6 +36,7 @@ jobs:
           node --check v18/preview-specs.mjs
           node --check v18/app-sync-api.mjs
           node --check v18/legacy-app.mjs
+          node --check v18/build-legacy-app.mjs
           # Verify ZIP exports and test-account worksheet selection.
           node --test v18/report-package.test.mjs
           node --check v18/admin-reports.mjs
