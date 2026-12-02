@@ -128,6 +128,21 @@ export function legacyAppAssets() {
  ui=replace(ui, /field\.after\(b\);/,
   "const wrap=document.createElement('div');wrap.className='nippo-clear-wrap';field.classList.add('nippo-clear-field');field.before(wrap);wrap.append(field,b);");
  ui = scoped(ui);
+ ui = replace(ui, /let people=\[\.\.\.new Set\(db\.sites\.map\(s=>s.person\)\.filter\(Boolean\)\)\];/,
+  `const people=[...new Set([...BUILTIN_OFFICIAL_MASTER,...OFFICIAL_MASTER,...db.sites,...db.records]
+   .map(row=>row.person).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ja'));`);
+ ui = replace(ui, /\$\('person'\)\.replaceChildren\(\.\.\.people/,
+  "$('person').replaceChildren(option('担当者を選択',''),...people");
+ ui = replace(ui, /\(\(people\.includes\(previous\)&&previous\)\|\|people\[0\]\|\|'__new'\)/,
+  "(people.includes(previous)||previous==='__new'?previous:'')");
+ ui = replace(ui, /OFFICIAL_MASTER=clean;REMOVED_MASTER=new Set\(tomb\);renderMasterDeleteList\(\);renderEntrySpecs\(\);/,
+  `const previousPerson=$('person').value;
+   OFFICIAL_MASTER=clean;REMOVED_MASTER=new Set(tomb);
+   renderPerson();
+   if([...$('person').options].some(item=>item.value===previousPerson))$('person').value=previousPerson;
+   $('newPerson').classList.toggle('hidden',$('person').value!=='__new');
+   renderMasterDeleteList();renderEntrySpecs();`);
+
  ui=replace(ui, /\$\('archiveMonth'\)\.value=monthNow\(\);/, "");
  ui=replace(ui, /function setStatus\(s,status\)\{[^\n]+/, `function setStatus(s,status){
  if(status==='closed'){submitClosedSite(s);return;}
