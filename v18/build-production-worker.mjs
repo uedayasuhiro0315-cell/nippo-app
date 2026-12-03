@@ -15,7 +15,7 @@ function patch(asset,pattern,text) {
  files[asset][1]=files[asset][1].replace(pattern,()=>text);
 }
 patch("",/Ver\.18\.0 開発版/,"Ver.18.0");
-patch("",/開発用日報 · 端末保存/,"植田防災");
+patch("",/<footer>開発用日報 · 端末保存<\/footer>/,"");
 patch("",/開発環境ではテスト用のデータを使用してください。/,"");
 patch("shared-spec.js",/この開発画面では、ここで追加した仕様書を削除できます。既存の共有仕様書は閲覧用です。/,"この画面で追加した仕様書を削除できます。旧版の共有仕様書は閲覧できます。");
 files["shared-spec.js"][1]=files["shared-spec.js"][1]
