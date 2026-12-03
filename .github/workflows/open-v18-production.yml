@@ -95,6 +95,9 @@ jobs:
             const markup=await app.text();
             assert.match(markup,/Ver\.18\.0/);
             assert.ok(!markup.includes("<footer>植田防災</footer>"));
+            const specUI=await fetch(url+"/app-preview/shared-spec.js");
+            assert.equal(specUI.status,200);
+            assert.ok((await specUI.text()).includes("選択した仕様書を削除"));
             console.log("Verified production login, application and session guard at "+url);
             break;
            }catch(error){if(i===14)throw error;await new Promise(r=>setTimeout(r,4000));}
