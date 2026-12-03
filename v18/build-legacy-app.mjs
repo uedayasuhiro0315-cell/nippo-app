@@ -443,11 +443,47 @@ function entrySpecNorm`);
  const localStorage=window.nippoPreview.storage;
  const devAPI="/preview-specifications";
  let busy=false;`);
- shared = replace(shared, /    const token=prompt\('管理者用の秘密キーを入力してください'\);if\(!token\)return;\n/, "");
- shared = replace(shared, /     const response=await fetch\(API,\{method:'DELETE'[^]*?     alert\('クラウドから削除しました。'\);await syncMaster\(\);/,
-  `     const result=await devRequest("DELETE",{no:item.no,name:item.name});
-     alert(result.deleted?'開発用の共有一覧から削除しました。':'すでに削除されています。');
-     await syncMaster();`);
+ shared = replace(shared, / function renderCloud\(items\)\{[^]*?(?= function syncAccess)/, ` const selectedSpecs=new Set();
+ function renderCloud(items){
+  cloudList.replaceChildren();
+  const rows=items.map(({no,name})=>({no,name,key:JSON.stringify([no,name])}));
+  const available=new Set(rows.map(row=>row.key));
+  for(const key of selectedSpecs)if(!available.has(key))selectedSpecs.delete(key);
+  if(!rows.length){cloudList.textContent='削除できる共有仕様書はありません。';return;}
+  const remove=document.createElement('button');
+  remove.type='button';remove.className='btn danger';
+  function update(){
+   remove.disabled=busy||!selectedSpecs.size;
+   remove.textContent='選択した仕様書を削除（'+selectedSpecs.size+'件）';
+  }
+  for(const row of rows){
+   const label=document.createElement('label');label.className='item';
+   const check=document.createElement('input');check.type='checkbox';check.style.width='auto';
+   check.checked=selectedSpecs.has(row.key);
+   check.onchange=()=>{
+    if(check.checked&&selectedSpecs.size>=50){check.checked=false;alert('一度に選べる仕様書は50件までです。');return;}
+    if(check.checked)selectedSpecs.add(row.key);else selectedSpecs.delete(row.key);
+    update();
+   };
+   label.append(check,document.createTextNode(' '+row.no+' '+row.name));
+   cloudList.append(label);
+  }
+  remove.onclick=async()=>{
+   if(busy||!window.nippoPreview.isAdmin)return;
+   const targets=rows.filter(row=>selectedSpecs.has(row.key));
+   if(!targets.length||!confirm(targets.length+'件を全社員の共有一覧から削除しますか？ 日報・物件メモは残ります。'+String.fromCharCode(10)+targets.map(row=>row.no+' '+row.name).join(String.fromCharCode(10))))return;
+   busy=true;cloudList.inert=true;syncAccess();update();
+   try{
+    const result=await devRequest('DELETE',{items:targets.map(({no,name})=>({no,name}))});
+    for(const row of targets)selectedSpecs.delete(row.key);
+    alert('削除しました：'+result.deletedCount+'件');
+    await syncMaster();
+   }catch(error){alert('削除結果を確認できませんでした。共有仕様書を再確認してください。'+error.message);}
+   finally{busy=false;cloudList.inert=false;const button=cloudList.querySelector('button');if(button)button.disabled=!selectedSpecs.size;syncAccess();}
+  };
+  cloudList.append(remove);update();
+ }
+`);
  shared = replace(shared, /  box\.classList\.toggle\('hidden',!ok\);/,
   "  box.classList.toggle('hidden',!ok);devControls.hidden=!ok;");
  shared = replace(shared, / employee\.addEventListener\('change',syncAccess\);syncAccess\(\);/,
@@ -458,7 +494,6 @@ function entrySpecNorm`);
  window.addEventListener("online",syncMaster);
  document.addEventListener("visibilitychange",()=>{if(!document.hidden&&navigator.onLine)void syncMaster();});
  syncAccess();`);
- shared = replace(shared, /del.textContent='クラウドから削除'/, "del.textContent='開発用共有から削除'");
  shared = replace(shared, / exportBtn.onclick=async\(\)=>\{[^]*?(?= let lastTimestamp)/,
   ` async function addSpecs(items){
   if(!window.nippoPreview.isAdmin||busy)throw Error("現在は登録できません。");
