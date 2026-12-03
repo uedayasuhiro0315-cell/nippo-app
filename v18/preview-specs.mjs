@@ -43,7 +43,17 @@ export async function previewSpecs(request,db,user,{json,body,now}) {
   return json({ok:true,added,skipped:rows.length-added});
  }
  if (request.method==="DELETE") {
-  const [no,name] = validate(await body(request));
+  const payload=await body(request,65536);
+  if (Array.isArray(payload?.items)) {
+   if (!payload.items.length||payload.items.length>50) throw Error("bad_request");
+   const keys=payload.items.map(row=>validate(row).slice(0,2));
+   const result=await db.prepare(
+    "UPDATE v18_preview_specs SET deleted=1,updated_at=? WHERE deleted=0 AND (no,name) IN "+
+    "(SELECT json_extract(value,'$[0]'),json_extract(value,'$[1]') FROM json_each(?))"
+   ).bind(now,JSON.stringify(keys)).run();
+   return json({ok:true,deletedCount:result.meta.changes});
+  }
+  const [no,name] = validate(payload);
   const result = await db.prepare(
    "UPDATE v18_preview_specs SET deleted=1,updated_at=? WHERE no=? AND name=? AND deleted=0"
   ).bind(now,no,name).run();
