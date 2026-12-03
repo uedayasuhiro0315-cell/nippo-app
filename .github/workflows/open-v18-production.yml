@@ -1,4 +1,4 @@
-name: Open the verified v18 production release
+name: Update the live v18 production application
 on:
   push:
     branches: [dev/v18-cloud-sync]
@@ -32,7 +32,7 @@ jobs:
           import assert from "node:assert/strict";
           import {readFileSync} from "node:fs";
           import {join} from "node:path";
-          import {productionRoster} from "./v18/production-roster.mjs";
+
           const dir=process.env.RELEASE_DIR;
           assert.match(process.env.CF_ACCOUNT??"",/^[a-fA-F0-9]{32}$/);
           assert.ok(process.env.CF_TOKEN,"Cloudflare credentials missing");
@@ -63,29 +63,11 @@ jobs:
           const identity=await api(dbPath);
           assert.equal(identity.uuid,db.uuid);
           assert.equal(identity.name,dbName);
-          async function query(sql){
-           const rows=await api(dbPath+"/query",{method:"POST",json:{sql}});
-           assert.ok(Array.isArray(rows)&&rows.length&&rows.every(row=>row.success));
-           return rows;
-          }
-          async function verifyLocked(){
-           const routes=await api(workerPath+"/subdomain");
-           assert.equal(routes.enabled,false);
-           assert.equal(routes.previews_enabled,false);
-           const deployed=await api(workerPath+"/settings");
-           const binding=deployed.bindings.find(x=>x.name==="DB");
-           assert.equal(binding?.type,"d1");
-           assert.equal(binding.id??binding.database_id,db.uuid);
-           const guard=deployed.bindings.find(x=>x.name==="NIPPO_RELEASE_READY");
-           assert.equal(guard?.type,"plain_text");
-           assert.equal(guard.text,"no");
-          }
-          await verifyLocked();
-          const [registry]=await query("SELECT login_id,display_name,role,active,must_change_password FROM v18_users ORDER BY login_id COLLATE NOCASE");
-          const expected=productionRoster.map(({login,employee,role})=>({login_id:login,display_name:employee,role,active:1,must_change_password:1})).sort((a,b)=>a.login_id.localeCompare(b.login_id));
-          assert.deepEqual(registry.results,expected);
-          const [inventory]=await query("SELECT count(DISTINCT owner_id) AS owners FROM v18_app_items WHERE deleted=0");
-          assert.equal(inventory.results[0].owners,4);
+          const live=await api(workerPath+"/settings");
+          assert.equal(live.bindings.find(x=>x.name==="NIPPO_RELEASE_READY")?.text,"yes");
+          const binding=live.bindings.find(x=>x.name==="DB");
+          assert.equal(binding?.type,"d1");
+          assert.equal(binding.id??binding.database_id,db.uuid);
           const form=new FormData();
           const metadata={main_module:"worker.mjs",compatibility_date:"2026-11-30",bindings:[
            {type:"d1",name:"DB",id:db.uuid},{type:"plain_text",name:"NIPPO_RELEASE_READY",text:"yes"}
@@ -95,7 +77,6 @@ jobs:
            form.append(file,new Blob([readFileSync(join(dir,file))],{type:"application/javascript+module"}),file);
           }
           await api(workerPath,{method:"PUT",form});
-          await api(workerPath+"/subdomain",{method:"POST",json:{enabled:true,previews_enabled:false}});
           const routes=await api(workerPath+"/subdomain");
           assert.equal(routes.enabled,true);
           assert.equal(routes.previews_enabled,false);
@@ -105,11 +86,15 @@ jobs:
            try{
             const home=await fetch(url,{signal:AbortSignal.timeout(8000)});
             assert.equal(home.status,200);
-            assert.match(await home.text(),/初回パスワード変更/);
+            const login=await home.text();
+            assert.match(login,/<h1>日報アプリ<\/h1>/);
+            assert.ok(!login.includes("植田防災"));
             assert.equal((await fetch(url+"/auth/me")).status,401);
             const app=await fetch(url+"/app-preview/");
             assert.equal(app.status,200);
-            assert.match(await app.text(),/Ver\.18\.0/);
+            const markup=await app.text();
+            assert.match(markup,/Ver\.18\.0/);
+            assert.ok(!markup.includes("<footer>植田防災</footer>"));
             console.log("Verified production login, application and session guard at "+url);
             break;
            }catch(error){if(i===14)throw error;await new Promise(r=>setTimeout(r,4000));}
