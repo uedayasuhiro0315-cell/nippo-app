@@ -1,4 +1,4 @@
-name: Verify production build and register inactive v18 employees
+name: Refresh the locked v18 production release
 on:
   push:
     branches: [dev/v18-cloud-sync]
@@ -17,7 +17,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: Install locked release and register five inactive employees
+      - name: Install the current build for the five inactive employees
         env:
           CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -28,7 +28,6 @@ jobs:
           trap 'rm -rf "$out"' EXIT
           node v18/build-production-worker.mjs "$out/release"
           node --check "$out/release/worker.mjs"
-          node v18/prepare-production-roster.mjs "$out/credentials"
           RELEASE_DIR="$out/release" node --input-type=module <<'JS'
           import assert from "node:assert/strict";
           import {readFileSync} from "node:fs";
@@ -83,7 +82,18 @@ jobs:
           }
           await verifyLocked();
           const counts="SELECT (SELECT count(*) FROM v18_users) AS users, (SELECT count(*) FROM v18_sessions) AS sessions, (SELECT count(*) FROM v18_app_items) AS reports, (SELECT count(*) FROM v18_preview_specs) AS specifications";
-          assert.deepEqual((await query(counts))[0].results,[{users:0,sessions:0,reports:0,specifications:0}]);
+          const [registry]=await query("SELECT login_id,display_name,role,active,must_change_password FROM v18_users ORDER BY login_id COLLATE NOCASE");
+          const expected=productionRoster.map(({login,employee,role})=>({
+           login_id:login,display_name:employee,role,active:0,must_change_password:1
+          })).sort((a,b)=>a.login_id.toLowerCase().localeCompare(b.login_id.toLowerCase()));
+          assert.deepEqual(registry.results,expected);
+          assert.deepEqual((await query(counts))[0].results,[{users:5,sessions:0,reports:0,specifications:0}]);
+          const [tables]=await query("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('v18_hidden_contacts','v18_month_completions')");
+          if(tables.results.length!==2){
+           const backup=await api(dbPath+"/time_travel/bookmark");
+           assert.ok(backup.bookmark,"Could not obtain a pre-schema recovery point");
+           await query(readFileSync(join(dir,"schema.sql"),"utf8"));
+          }
           const form=new FormData();
           const metadata={main_module:"worker.mjs",compatibility_date:"2026-11-30",bindings:[
            {type:"d1",name:"DB",id:db.uuid},{type:"plain_text",name:"NIPPO_RELEASE_READY",text:"no"}
@@ -95,17 +105,6 @@ jobs:
           await api(workerPath,{method:"PUT",form});
           await api(workerPath+"/subdomain",{method:"POST",json:{enabled:false,previews_enabled:false}});
           await verifyLocked();
-          const backup=await api(dbPath+"/time_travel/bookmark");
-          assert.ok(backup.bookmark,"Could not obtain a pre-registration recovery point");
-          const seed=JSON.parse(readFileSync(join(dir,"..","credentials","seed.json"),"utf8"));
-          await query(seed.sql);
-          const [registry]=await query("SELECT login_id,display_name,role,active,must_change_password FROM v18_users ORDER BY login_id COLLATE NOCASE");
-          const expected=productionRoster.map(({login,employee,role})=>({
-           login_id:login,display_name:employee,role,active:0,must_change_password:1
-          })).sort((a,b)=>a.login_id.toLowerCase().localeCompare(b.login_id.toLowerCase()));
-          assert.deepEqual(registry.results,expected);
           assert.deepEqual((await query(counts))[0].results,[{users:5,sessions:0,reports:0,specifications:0}]);
-          await verifyLocked();
-          console.log("Locked production release verified: 5 inactive employees, 0 sessions, 0 reports, 0 specifications.");
-          console.log("Placeholder passwords were not shared; issue final individual initial passwords at cutover.");
+          console.log("Current production build installed with the release lock enabled and all five employees inactive.");
           JS
