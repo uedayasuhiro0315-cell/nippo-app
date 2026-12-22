@@ -28,6 +28,7 @@ jobs:
           trap 'rm -rf "$out"' EXIT
           node v18/build-production-worker.mjs "$out/release"
           node --check "$out/release/worker.mjs"
+          node --test v18/legacy-adapter.test.mjs v18/account-store.test.mjs v18/app-bridge.test.mjs v18/word-pages.test.mjs v18/cloud-transport.test.mjs v18/report-package.test.mjs
           RELEASE_DIR="$out/release" node --input-type=module <<'JS'
           import assert from "node:assert/strict";
           import {readFileSync} from "node:fs";
@@ -94,6 +95,7 @@ jobs:
             assert.equal(app.status,200);
             const markup=await app.text();
             assert.match(markup,/Ver\.18\.0/);
+            assert.match(markup,/inheritSiteTime/);
             assert.ok(!markup.includes("<footer>植田防災</footer>"));
             const specUI=await fetch(url+"/app-preview/shared-spec.js");
             assert.equal(specUI.status,200);
