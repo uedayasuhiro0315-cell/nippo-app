@@ -95,7 +95,9 @@ jobs:
             assert.equal(app.status,200);
             const markup=await app.text();
             assert.match(markup,/Ver\.18\.0/);
-            assert.match(markup,/inheritSiteTime/);
+            const ui=await fetch(url+"/app-preview/legacy-ui.js",{cache:"no-store"});
+            assert.equal(ui.status,200);
+            assert.ok((await ui.text()).includes("function inheritSiteTime"),"Site time inheritance missing from live UI script");
             assert.ok(!markup.includes("<footer>植田防災</footer>"));
             const specUI=await fetch(url+"/app-preview/shared-spec.js");
             assert.equal(specUI.status,200);
